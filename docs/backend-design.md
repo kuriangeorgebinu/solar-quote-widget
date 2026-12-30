@@ -6,7 +6,7 @@
 | Date | 2026-12-30 |
 | Status | Finalized against contract **v2.0.3**, for Nova's gate check. **Feature coding is paused. Deployment waits until the app is ready.** |
 | Contract | [`upload-to-quote-api.md`](upload-to-quote-api.md) is the authority for routes, names and shapes. If this document disagrees with it, the contract wins |
-| Schema | [`upload/design_pack.schema.json`](../upload/design_pack.schema.json) v1.1.1. [Section 5](#5-design-pack) maps to it and lists where it conflicts with the contract |
+| Schema | [`upload/design_pack.schema.json`](../upload/design_pack.schema.json) v1.1.1. [Section 5](#5-design-pack) maps to it |
 | Related | [Plan](backend-plan.md), [Lightsail plan](../deploy/lightsail-plan.md), [widget backend](../backend/README.md) |
 
 ## 1. What we are building
@@ -206,9 +206,9 @@ The canonical shape is [`upload/design_pack.schema.json`](../upload/design_pack.
 | `inverter_kw_ac`, **per inverter** | 1 | "Unit Nom. Power" in kWac | BOM row | Cross-check |
 | `inverter_count` | 1 | "Nb. of units" under Inverters | BOM row | Cross-check |
 | `annual_yield_kwh` | 1 | "Produced Energy" | Title block | Shown |
-| `specific_yield_kwh_per_kwp` | 1, see 5.3 | "Specific production" | – | Cross-check |
+| `specific_yield_kwh_per_kwp` | 1, never blocks | "Specific production" | – | Cross-check |
 | `p50_kwh` | 1 when the report has it | P50–P90 page | – | Shown |
-| `designer_name` | 1 | No fixed label known | – | Shown |
+| `designer_name` | 2 | No fixed label known | – | Shown |
 | `module_watts_each` | 2 | "Unit Nom. Power" in Wp | BOM row | Cross-check |
 | `inverters` | 2 | Each Inverter block, when models differ | BOM rows | Shown |
 | `roof_tilt_deg`, `azimuth_deg` | 2 | "Tilt/Azimuth" | – | Shown |
@@ -219,21 +219,19 @@ The canonical shape is [`upload/design_pack.schema.json`](../upload/design_pack.
 **Values with no place in the schema:** P90, performance ratio, grid export limit, and a second roof face, since tilt and azimuth hold one value each. With two or more faces, both are left in `missing` with a flag rather than
 showing only the first.
 
-### 5.3 Where the schema and the contract conflict
+### 5.3 Schema decisions
 
-> **Settled in schema v1.1.1, 2026-12-30.** The table below describes v1.1.0. It will be replaced with the outcomes once Chip's decisions document is in the repo.
+All seven conflicts I raised are settled in schema v1.1.1. The reasons are in [chip-schema-conflicts.md](chip-schema-conflicts.md).
 
-Checked by running the schema. **None of these is fixed here. They are Chip's to decide, ideally as v1.1.1 before coding restarts.**
-
-| # | Conflict | Effect if unchanged |
+| # | Conflict | Decision, and what I build |
 | --- | --- | --- |
-| 1 | `rate_card_overlap`, `cost_ceiling` and a stale-rate-card flag aren't allowed codes | A required warning makes the pack invalid |
-| 2 | `draft` and `extraction_failed` aren't allowed statuses | Jobs in those states can't return a valid pack |
-| 3 | A line item must have a quantity and a unit price | An unpriced parts list can't be stored without inventing a number |
-| 4 | `source` has no quoted text or file id, and allows no extras | I store both beside the pack to build `fields[]` |
-| 5 | Specific yield is Tier 1 in its own entry but not in the Tier 1 list | Unclear whether a missing value blocks |
-| 6 | `designer_name` is Tier 1, but doesn't affect the price | Many jobs may block until someone types it |
-| 7 | `battery_kwh` is described as **usable** capacity, while contract v2.0.2 prices **nameplate** kWh | The same battery could be priced two ways. I follow the contract |
+| 1 | Warnings the schema refused | `rate_card_overlap`, `cost_ceiling`, `stale_rate_card` and `unpriced_line_item` are flags |
+| 2 | Missing statuses | `draft` and `extraction_failed` added |
+| 3 | Rows with no price | Stored with nulls and flagged. The job is `needs_review`, the parts-list comparison is skipped, and approval is refused until each row is priced or removed |
+| 4 | No quoted text or file id | `source` has `snippet` and `file_id`. I fill both for every value read from a document |
+| 5 | Specific yield | Exact when printed. Over 5% from yearly yield / system size is `yield_mismatch`. Worked out when missing, and never blocks |
+| 6 | `designer_name` | Tier 2, never blocks |
+| 7 | Battery capacity | Nameplate |
 
 ### 5.4 The reference oracle
 
@@ -260,7 +258,8 @@ I ran it unmodified on made-up documents for one 150 kWp design producing 187,20
 | 5 | Its approval checklist is an object with other item names | The contract uses an array: `checked_sources`, `checked_province_and_tax`, `understands_approved_data_only` |
 | 6 | Parts-list rows with no price are skipped without a flag | A partial list looks complete |
 
-By its own header, the contract and schema win over the oracle. I build to those, and conformance tests can't gate the work until the oracle is rebuilt.
+**Decided** in [chip-schema-conflicts.md](chip-schema-conflicts.md): the contract wins on all six, and the oracle changes in reference-0.2.0. It will price from contract section 5 and stop using the residential engine
+and rules file. The findings and results above are for reference-0.1.0. **The golden set still has to be rebuilt** before conformance tests can gate the work.
 
 ## 6. Data model and migration
 
@@ -377,9 +376,8 @@ Provincial tax rates come from the rate card. The default 12% for BC includes PS
 
 ## 9. API
 
-**[`CONTRACT.md`](../CONTRACT.md)** describes the residential rules engine: Ontario home rebate paths, estimates from yearly use, no rate card, no tax. The upload contract names it as the pricing engine, but it
-can't price a commercial job. **Commercial pricing follows contract section 5.** The widget engine on `main` also differs from it, mainly in package name, rules file, unknown cities and withheld savings. Chip decides
-which side changes.
+**[`CONTRACT.md`](../CONTRACT.md)** describes the residential rules engine: Ontario home rebate paths, estimates from yearly use, no rate card, no tax. It isn't used for commercial jobs. **Commercial pricing follows contract section 5.** The widget engine on `main` also differs from it, mainly in package name, rules file, unknown cities and withheld savings. That is
+widget cleanup for later and doesn't affect upload-to-quote.
 
 [Contract v2.0.3](upload-to-quote-api.md) is the only definition, and it isn't repeated here. My nine points were answered in [chip-section9-answers.md](chip-section9-answers.md). **Approved:** Nova, the design authority for this
 project, reviewed and approved the answers and the v2.0.2 amendments on 2026-12-30. They are Chip's work in his implementation role, coordinated by Nova.
@@ -525,8 +523,8 @@ The golden set must be rebuilt for commercial jobs first. The current one is res
 
 | # | What | Who |
 | --- | --- | --- |
-| 1 | Decisions on the seven schema conflicts in section 5.3 | Chip |
-| 2 | The rest of the test suite, including `conftest.py`, and an oracle and golden set rebuilt for commercial in real PVsyst wording | Chip |
+| 1 | The golden set and its tests, rebuilt for commercial in real PVsyst wording | Chip |
+| 2 | How an installer removes a line item. `PATCH /items` only edits quantity and price | Chip |
 | 3 | US$5 per-job ceiling, and 2-year retention | Kurian, through Nova |
 | 4 | An email provider, or installers send the PDF themselves at launch | Kurian, through Nova |
 | 5 | 10 real PVsyst reports with the installers' own final prices | Linda |

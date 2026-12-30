@@ -14,7 +14,7 @@ Full design: [backend-design.md](backend-design.md). Contract: [upload-to-quote-
 - [x] The reference oracle runs, with its engine and rules file in the repo
 - [x] Backend design finalized against it
 - [x] Chip's Design Pack schema v1.1.1 in the repo
-- [ ] Chip decides the schema conflicts in design section 5.3
+- [x] The schema conflicts in design section 5.3 settled
 - [ ] Nova confirms the design set
 
 ## Build order
@@ -35,7 +35,7 @@ Parked code from `wip/upload-to-quote-backend` is reused only where it fits the 
 
 | Who | What |
 | --- | --- |
-| Chip | Schema decisions (design 5.3), the rest of the test suite, and an oracle and golden set rebuilt for commercial in real PVsyst wording |
+| Chip | The golden set and its tests rebuilt for commercial in real PVsyst wording, and a way to remove a line item |
 | GPT | The changes in contract section 8, plus v2.0.2: `pdf_password` with a note that an unlocked copy is kept, two new error codes, `review_by` on rate cards, `site_address`, empty margin, and polling that stops at `needs_review` |
 | Linda | 10 real PVsyst reports with the installers' own final prices, client details removed |
 | Kurian, through Nova | Cost ceiling, retention, email provider, public or private repo |
