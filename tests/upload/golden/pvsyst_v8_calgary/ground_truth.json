@@ -1,0 +1,27 @@
+{
+  "job_address": "120 Industrial Way, Calgary, AB",
+  "city": "Calgary",
+  "province": "Alberta",
+  "expected_fields": {
+    "system_kwp": 120.0,
+    "module_count": 240,
+    "module_make_model": "Canadian Solar CS6.2-500",
+    "module_watts_each": 500,
+    "inverter_make_model": "Fronius Symo 20.0-3-M",
+    "inverter_kw_ac": 20.0,
+    "annual_yield_kwh": 145000,
+    "site_address": "120 Industrial Way, Calgary, AB",
+    "province": "Alberta",
+    "city": "Calgary",
+    "specific_yield_kwh_per_kwp": 1208,
+    "p50_kwh": 140000,
+    "roof_tilt_deg": 10,
+    "azimuth_deg": 180,
+    "inverter_count": 3
+  },
+  "expected_total_cad": 252000.0,
+  "expected_status": "ready",
+  "expected_flags": [],
+  "expected_missing": [],
+  "expected_line_items": null
+}

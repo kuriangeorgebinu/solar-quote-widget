@@ -257,7 +257,8 @@ I ran it unmodified on 18 made-up packs for a 150 kWp design. **None is a real P
 | 8 | A missing specific yield isn't worked out | Left empty |
 | 9 | `rule_version` says 2.0.2. The contract is 2.0.3 | – |
 
-**The golden set still has to be rebuilt** before conformance tests can gate the work. It should use the two-column layout, or it will pass without showing that a real report can be read.
+**The golden set is rebuilt.** `python tests/upload/generate_golden.py` makes 11 commercial packs, and `pytest tests/upload/` passes 21 of 21 against the oracle. It is enough to check pricing, flags and approvals. **It doesn't
+show that a real report can be read:** every PVsyst file in it is one column in the oracle's own layout, so none of the findings above makes a test fail. It needs a two-column pack first, then real reports.
 
 ## 6. Data model and migration
 
@@ -521,7 +522,7 @@ The golden set must be rebuilt for commercial jobs first. The current one is res
 
 | # | What | Who |
 | --- | --- | --- |
-| 1 | The golden set and its tests, rebuilt for commercial in real PVsyst wording and layout, and the open findings in section 5.4 | Chip |
+| 1 | The open findings in section 5.4, and a two-column PVsyst pack in the golden set | Chip |
 | 2 | How an installer removes a line item. `PATCH /items` only edits quantity and price | Chip |
 | 3 | US$5 per-job ceiling, and 2-year retention | Kurian, through Nova |
 | 4 | An email provider, or installers send the PDF themselves at launch | Kurian, through Nova |

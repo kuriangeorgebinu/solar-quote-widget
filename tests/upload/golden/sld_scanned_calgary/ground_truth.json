@@ -1,0 +1,20 @@
+{
+  "job_address": "120 Industrial Way, Calgary, AB",
+  "city": "Calgary",
+  "province": "Alberta",
+  "expected_fields": {},
+  "expected_total_cad": 252000.0,
+  "expected_status": "blocked",
+  "expected_flags": [
+    "scan_degraded"
+  ],
+  "expected_missing": [
+    "system_kwp",
+    "module_count",
+    "module_make_model",
+    "inverter_make_model",
+    "inverter_kw_ac",
+    "annual_yield_kwh"
+  ],
+  "expected_line_items": null
+}

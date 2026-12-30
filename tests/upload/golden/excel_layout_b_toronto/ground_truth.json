@@ -1,0 +1,67 @@
+{
+  "job_address": "200 Commerce Park Drive, Toronto, ON",
+  "city": "Toronto",
+  "province": "Ontario",
+  "expected_fields": {
+    "system_kwp": 200.0,
+    "module_count": 400,
+    "module_make_model": "Longi LR5-72H",
+    "module_watts_each": 500,
+    "inverter_make_model": "SolarEdge SE100K",
+    "inverter_kw_ac": 100.0,
+    "annual_yield_kwh": 232600,
+    "site_address": "200 Commerce Park Drive, Toronto, ON",
+    "province": "Ontario",
+    "city": "Toronto",
+    "battery_kwh": 20,
+    "battery_make_model": "Tesla Powerwall 3"
+  },
+  "expected_total_cad": 481380.0,
+  "expected_status": "ready",
+  "expected_flags": [],
+  "expected_missing": [],
+  "expected_line_items": [
+    {
+      "description": "Modules - Longi LR5-72H 500W",
+      "quantity": 400,
+      "unit_price_cad": 550.0,
+      "extended_cad": 220000.0
+    },
+    {
+      "description": "Inverter - SolarEdge SE100K",
+      "quantity": 2,
+      "unit_price_cad": 18000.0,
+      "extended_cad": 36000.0
+    },
+    {
+      "description": "Battery - Tesla Powerwall 3 20 kWh",
+      "quantity": 1,
+      "unit_price_cad": 26000.0,
+      "extended_cad": 26000.0
+    },
+    {
+      "description": "Racking - IronRidge XR100 rail kit",
+      "quantity": 1,
+      "unit_price_cad": 44000.0,
+      "extended_cad": 44000.0
+    },
+    {
+      "description": "BOS - Wiring, disconnects, breakers",
+      "quantity": 1,
+      "unit_price_cad": 20000.0,
+      "extended_cad": 20000.0
+    },
+    {
+      "description": "Labour - Install labour",
+      "quantity": 1,
+      "unit_price_cad": 60000.0,
+      "extended_cad": 60000.0
+    },
+    {
+      "description": "Permits - City permit + inspection",
+      "quantity": 1,
+      "unit_price_cad": 20000.0,
+      "extended_cad": 20000.0
+    }
+  ]
+}

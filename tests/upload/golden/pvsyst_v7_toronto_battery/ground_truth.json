@@ -1,0 +1,29 @@
+{
+  "job_address": "200 Commerce Park Drive, Toronto, ON",
+  "city": "Toronto",
+  "province": "Ontario",
+  "expected_fields": {
+    "system_kwp": 200.0,
+    "module_count": 400,
+    "module_make_model": "Longi LR5-72H",
+    "module_watts_each": 500,
+    "inverter_make_model": "SolarEdge SE100K",
+    "inverter_kw_ac": 100.0,
+    "annual_yield_kwh": 232600,
+    "site_address": "200 Commerce Park Drive, Toronto, ON",
+    "province": "Ontario",
+    "city": "Toronto",
+    "specific_yield_kwh_per_kwp": 1163,
+    "p50_kwh": 228000,
+    "roof_tilt_deg": 15,
+    "azimuth_deg": 180,
+    "inverter_count": 2,
+    "battery_kwh": 20,
+    "battery_make_model": "Tesla Powerwall 3"
+  },
+  "expected_total_cad": 481380.0,
+  "expected_status": "ready",
+  "expected_flags": [],
+  "expected_missing": [],
+  "expected_line_items": null
+}
