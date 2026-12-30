@@ -50,6 +50,8 @@ from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
 GOLDEN = Path(__file__).parent / "golden"
+# Page layouts the oracle can't read yet. Kept out of golden/ because every pack there must pass.
+LAYOUTS = Path(__file__).parent / "golden_layouts"
 
 CALGARY = {
     "address": "120 Industrial Way, Calgary, AB",
@@ -142,6 +144,42 @@ def _pvsyst_pdf(path, job, version):
             f"Nominal capacity {job['battery_kwh']} kWh",
         ]
     _pdf(path, lines, f"PVsyst {version} report")
+
+
+def _pvsyst_two_column_pdf(path, job, version):
+    """The same report laid out like published PVsyst reports: PV module and Inverter blocks side by
+    side, values in their own column, and the figures spread over three pages. Made-up data."""
+    c = canvas.Canvas(str(path), pagesize=LETTER)
+    c.setTitle(f"PVsyst {version} report, two columns")
+
+    def row(y, *cells):
+        for x, text in zip((60, 200, 320, 460), cells):
+            if text:
+                c.drawString(x, y, text)
+
+    def head(title):
+        c.setFont("Helvetica", 9)
+        row(760, f"PVsyst V{version}", "", f"Project: {job['address']}")
+        c.drawString(230, 720, title)
+
+    ac_total = job["inverter_kw_ac"] * job["inverter_count"]
+    head("System summary")
+    row(700, "Grid-Connected System", "", "No 3D scene defined, no shadings")
+    row(670, "PV Array", "", "Inverters")
+    row(656, "Nb. of modules", f"{job['module_count']} units", "Nb. of units", f"{job['inverter_count']} units")
+    row(642, "Pnom total", f"{job['system_kwp']:.0f} kWp", "Pnom total", f"{ac_total:.0f} kWac")
+    c.showPage()
+    head("PV Array Characteristics")
+    row(700, "PV module", "", "Inverter")
+    row(686, "Manufacturer", job["module_maker"], "Manufacturer", job["inverter_maker"])
+    row(672, "Model", job["module_model"], "Model", job["inverter_model"])
+    row(658, "Unit Nom. Power", f"{job['module_watts']} Wp", "Unit Nom. Power", f"{job['inverter_kw_ac']:.0f} kWac")
+    row(644, "Number of PV modules", f"{job['module_count']} units", "Number of inverters", f"{job['inverter_count']} units")
+    c.showPage()
+    head("Main results")
+    row(700, "Produced Energy", f"{job['annual_yield_kwh']} kWh/year", "Specific production", f"{job['specific_yield']} kWh/kWp/year")
+    c.showPage()
+    c.save()
 
 
 def _sld_lines(job, module_count=None, system_kwp=None, strings=None):
@@ -342,6 +380,17 @@ def main():
                   ["marketing_price_ignored"])
 
     print(f"Golden set written to {GOLDEN} (11 packs)")
+
+    # Two-column PVsyst report, Calgary. Tilt, azimuth and P50 are left out so the pack tests layout only.
+    if LAYOUTS.exists():
+        shutil.rmtree(LAYOUTS)
+    p = LAYOUTS / "pvsyst_two_column_calgary"; p.mkdir(parents=True)
+    _pvsyst_two_column_pdf(p / "pvsyst-report.pdf", CALGARY, "7.4")
+    f = _base_fields(CALGARY)
+    f.update({"specific_yield_kwh_per_kwp": CALGARY["specific_yield"],
+              "inverter_count": CALGARY["inverter_count"]})
+    _ground_truth(p, CALGARY, f, 252000.00, "ready", [])
+    print(f"Layout packs written to {LAYOUTS} (1 pack)")
 
 
 if __name__ == "__main__":
