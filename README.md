@@ -20,13 +20,26 @@ A widget on a small installer's website, plus an AI follow-up agent. A homeowner
 
 At least 3 of 10 small installers commit after reviewing the prototype, and at least 5 homeowners complete the flow end to end.
 
+## Competitor prices
+
+Checked by Linda, Week 1 desk validation (December 2026), for context:
+
+| Product | Price a month |
+| --- | --- |
+| GeoQuote Starter | $119 |
+| Demand IQ Capture | $495, billed annually |
+| Demand IQ Convert | $775, billed annually |
+
+The build plan lists these as US dollars. Ours is planned at CAD $99–149, month to month.
+
 ## Deployment — on hold
 
 Frontend deploys on **AWS Lightsail, ca-central-1 (Montreal)** where available. **Do not launch anything billable yet:** the exact instance size and monthly cost must be confirmed with Kurian through Nova first, and no payment method is to be added. Kurian's existing AWS account is used.
 
 ## Repo layout (planned)
 
-- `backend/` — rules engine, API, agent tools, booking, messaging, CRM export (in progress).
+- `backend/` — rules engine, API, agent tools, booking, messaging, CRM export. [How to run it, the provincial rules and the guardrails](backend/README.md).
+- `deploy/lightsail/` — [deployment files and the proposed size and cost](deploy/lightsail/README.md). Nothing is launched.
 - `prototype/` — Week 1 clickable prototype (done).
 - `widget/` — production single-snippet iframe embed (next).
 - `dashboard/` — production installer dashboard (next).

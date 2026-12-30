@@ -1,0 +1,22 @@
+[Unit]
+Description=Solar quote widget CRM webhook worker
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=sqw_app
+Group=sqw
+EnvironmentFile=/etc/sqw/api.env
+WorkingDirectory=/opt/sqw/current/backend
+ExecStart=/opt/sqw/venv/bin/python -m app.cli worker
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+MemoryMax=250M
+
+[Install]
+WantedBy=multi-user.target

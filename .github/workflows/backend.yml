@@ -1,0 +1,33 @@
+name: backend
+on:
+  push:
+    paths: ["backend/**", ".github/workflows/backend.yml"]
+  pull_request:
+    paths: ["backend/**", ".github/workflows/backend.yml"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: backend } }
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_HOST_AUTH_METHOD: trust }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    env:
+      TEST_OWNER_URL: postgresql://sqw_owner@127.0.0.1:5432/sqw_test
+      TEST_APP_URL: postgresql://sqw_app@127.0.0.1:5432/sqw_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -e ".[dev]"
+      - run: >
+          psql -h 127.0.0.1 -U postgres -c "CREATE ROLE sqw_owner LOGIN" -c "CREATE ROLE sqw_app LOGIN"
+          -c "CREATE DATABASE sqw_test OWNER sqw_owner"
+      - run: ruff check .
+      - run: pytest -q
+      - name: Backtest gate (80%)
+        run: python -m backtest.run
