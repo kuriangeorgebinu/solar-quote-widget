@@ -1,0 +1,249 @@
+{
+  "version_id": "ON-2026.11.1",
+  "province": "ON",
+  "effective_from": "2026-11-01",
+  "effective_to": null,
+  "review_by": "2027-03-31",
+  "change_note": "First version. OEB prices from 2026-11-01; Home Renovation Savings rebate and net metering as two exclusive paths.",
+  "params": {
+    "performance_ratio": {
+      "value": "0.75",
+      "status": "secondary",
+      "source": "NRCan photovoltaic potential maps use a performance ratio of 0.75",
+      "verified_on": "2026-12-30",
+      "url": "https://natural-resources.canada.ca/energy-sources/renewable-energy/photovoltaic-potential-solar-resource-maps-canada"
+    },
+    "yield_factor": {
+      "value": {
+        "low": "0.85",
+        "high": "1.05"
+      },
+      "status": "assumption",
+      "source": "Allowance for roof direction, tilt, shade and snow",
+      "verified_on": "2026-12-30",
+      "note": "Calibrate against real proposals."
+    },
+    "monthly_production_shape": {
+      "value": [
+        "0.050",
+        "0.067",
+        "0.091",
+        "0.098",
+        "0.108",
+        "0.110",
+        "0.115",
+        "0.107",
+        "0.091",
+        "0.073",
+        "0.048",
+        "0.042"
+      ],
+      "status": "assumption",
+      "source": "Engineering estimate of monthly production shares",
+      "verified_on": "2026-12-30",
+      "note": "Replace with NRCan monthly values."
+    },
+    "monthly_load_shape": {
+      "value": [
+        "0.100",
+        "0.088",
+        "0.088",
+        "0.078",
+        "0.075",
+        "0.075",
+        "0.082",
+        "0.082",
+        "0.075",
+        "0.078",
+        "0.084",
+        "0.095"
+      ],
+      "status": "assumption",
+      "source": "Engineering estimate of a non-electrically-heated home",
+      "verified_on": "2026-12-30"
+    },
+    "self_consumption_share": {
+      "value": {
+        "at_full_offset": {
+          "low": "0.30",
+          "high": "0.50"
+        },
+        "at_quarter_offset": {
+          "low": "0.52",
+          "high": "0.80"
+        }
+      },
+      "status": "assumption",
+      "source": "Share of solar used in the home as it is produced, without a battery",
+      "verified_on": "2026-12-30",
+      "note": "Interpolated on production / consumption."
+    },
+    "roof": {
+      "value": {
+        "usable_fraction": "0.70",
+        "kw_per_m2": "0.20"
+      },
+      "status": "assumption",
+      "source": "Setbacks and obstructions; roughly 430-450 W panels",
+      "verified_on": "2026-12-30"
+    },
+    "annual_degradation": {
+      "value": "0.005",
+      "status": "assumption",
+      "source": "Typical panel warranty degradation",
+      "verified_on": "2026-12-30"
+    },
+    "min_system_kw": {
+      "value": "1.0",
+      "status": "assumption",
+      "source": "Below this the widget offers booking only",
+      "verified_on": "2026-12-30"
+    },
+    "max_offset": {
+      "value": "1.00",
+      "status": "assumption",
+      "source": "Sized to the home's own annual use, never above it",
+      "verified_on": "2026-12-30"
+    },
+    "horizon_years": {
+      "value": 25,
+      "status": "assumption",
+      "source": "Longest break-even the widget will show",
+      "verified_on": "2026-12-30"
+    },
+    "yields_kwh_per_kw": {
+      "toronto": {
+        "value": "1163",
+        "status": "secondary",
+        "source": "NRCan table as cited by SolarQuotes.ca (page updated 2026-12-16), checked by Linda, Week 1 desk validation",
+        "verified_on": "2026-12-30",
+        "note": "Second-hand NRCan table. NOT a fresh NRCan PV-potential run."
+      },
+      "ottawa": {
+        "value": "1198",
+        "status": "secondary",
+        "source": "NRCan table as republished by d-central.tech",
+        "verified_on": "2026-12-30",
+        "url": "https://d-central.tech/canadian-solar-resource/",
+        "note": "Second-hand NRCan table. NOT a fresh NRCan PV-potential run."
+      }
+    },
+    "default_city": "toronto",
+    "price_per_watt": {
+      "value": {
+        "low": "2.42",
+        "high": "3.50"
+      },
+      "status": "secondary",
+      "source": "Published 2026 Ontario guides",
+      "verified_on": "2026-12-30",
+      "url": "https://ifinancecanada.com/solar-panel-cost-in-canada-2026-prices-by-system-size-rebates-payback-and-how-to-pay-ontario-focus/",
+      "note": "Before sales tax. Installer overrides this with its own prices."
+    },
+    "energy_rate": {
+      "value": {
+        "low": "0.112",
+        "high": "0.132"
+      },
+      "status": "verified",
+      "source": "OEB tiered prices, effective 2026-11-01",
+      "verified_on": "2026-12-30",
+      "url": "https://www.oeb.ca/consumer-information-and-protection/electricity-rates/historical-electricity-rates",
+      "note": "Tier 1 and tier 2. Time-of-use homes may differ."
+    },
+    "variable_delivery_rate": {
+      "value": {
+        "low": "0.015",
+        "high": "0.035"
+      },
+      "status": "assumption",
+      "source": "Per-kWh delivery and regulatory charges; varies by utility",
+      "verified_on": "2026-12-30"
+    },
+    "fixed_monthly_charge": {
+      "value": {
+        "low": "30",
+        "high": "50"
+      },
+      "status": "assumption",
+      "source": "Fixed delivery and service charges; varies by utility",
+      "verified_on": "2026-12-30"
+    },
+    "bill_multiplier": {
+      "value": "0.973",
+      "status": "assumption",
+      "source": "1 + 13% HST - 15.7% Ontario Electricity Rebate",
+      "verified_on": "2026-12-30",
+      "url": "https://www.oeb.ca/newsroom/2026/ontario-energy-board-announces-changes-electricity-prices-households-small-businesses",
+      "note": "The 15.7% rebate from 2026-11-01 is verified with the OEB; the way it is combined with HST is ours."
+    },
+    "solar_rebate": {
+      "value": {
+        "per_kw": "1000",
+        "max": "5000",
+        "max_share_of_cost": "0.50"
+      },
+      "status": "verified",
+      "source": "Home Renovation Savings program page",
+      "verified_on": "2026-12-30",
+      "url": "https://www.homerenovationsavings.ca/without-assessment/solar"
+    },
+    "battery_rebate": {
+      "value": {
+        "per_kwh": "300",
+        "max": "5000",
+        "max_share_of_cost": "0.50"
+      },
+      "status": "verified",
+      "source": "Home Renovation Savings program page",
+      "verified_on": "2026-12-30",
+      "url": "https://www.homerenovationsavings.ca/without-assessment/solar"
+    },
+    "combined_rebate_max": {
+      "value": "10000",
+      "status": "verified",
+      "source": "Linda, Week 1 desk validation; City of Toronto incentives page",
+      "verified_on": "2026-12-30",
+      "url": "https://www.toronto.ca/services-payments/water-environment/environmental-grants-incentives-2/energy-efficiency-incentives-for-homeowners-2/"
+    },
+    "battery_price_per_kwh": {
+      "value": {
+        "low": "900",
+        "high": "1500"
+      },
+      "status": "assumption",
+      "source": "Installed battery cost; no source checked",
+      "verified_on": "2026-12-30"
+    },
+    "battery_cycles_per_year": {
+      "value": {
+        "low": 150,
+        "high": 250
+      },
+      "status": "assumption",
+      "source": "Full cycles that move surplus solar into the evening",
+      "verified_on": "2026-12-30"
+    },
+    "battery_round_trip": {
+      "value": "0.90",
+      "status": "assumption",
+      "source": "Round-trip efficiency",
+      "verified_on": "2026-12-30"
+    },
+    "net_metering_credit_months": {
+      "value": 12,
+      "status": "verified",
+      "source": "O. Reg. 541/05 s. 8(8), via the OEB",
+      "verified_on": "2026-12-30",
+      "url": "https://oeb.ca/node/3673"
+    },
+    "carbon_kg_per_kwh": {
+      "value": "0.073313",
+      "status": "secondary",
+      "source": "ECCC National Inventory Report 1990-2024 (2026), consumption intensity for 2024, as republished by GreenCalculus",
+      "verified_on": "2026-12-30",
+      "url": "https://greencalculus.com/factors/canada-emission-factors/",
+      "note": "kg CO2e per kWh"
+    }
+  }
+}

@@ -1,0 +1,186 @@
+{
+  "version_id": "BC-2026.07.1",
+  "province": "BC",
+  "effective_from": "2026-07-01",
+  "effective_to": null,
+  "review_by": "2027-03-31",
+  "change_note": "First version. Rate Schedule 2289 for new BC Hydro customers.",
+  "params": {
+    "performance_ratio": {
+      "value": "0.75",
+      "status": "secondary",
+      "source": "NRCan photovoltaic potential maps use a performance ratio of 0.75",
+      "verified_on": "2026-12-30",
+      "url": "https://natural-resources.canada.ca/energy-sources/renewable-energy/photovoltaic-potential-solar-resource-maps-canada"
+    },
+    "yield_factor": {
+      "value": {
+        "low": "0.85",
+        "high": "1.05"
+      },
+      "status": "assumption",
+      "source": "Allowance for roof direction, tilt, shade and snow",
+      "verified_on": "2026-12-30",
+      "note": "Calibrate against real proposals."
+    },
+    "monthly_production_shape": {
+      "value": [
+        "0.030",
+        "0.052",
+        "0.085",
+        "0.108",
+        "0.127",
+        "0.127",
+        "0.141",
+        "0.126",
+        "0.099",
+        "0.059",
+        "0.029",
+        "0.017"
+      ],
+      "status": "assumption",
+      "source": "Engineering estimate of monthly production shares",
+      "verified_on": "2026-12-30",
+      "note": "Replace with NRCan monthly values."
+    },
+    "monthly_load_shape": {
+      "value": [
+        "0.100",
+        "0.088",
+        "0.088",
+        "0.078",
+        "0.075",
+        "0.075",
+        "0.082",
+        "0.082",
+        "0.075",
+        "0.078",
+        "0.084",
+        "0.095"
+      ],
+      "status": "assumption",
+      "source": "Engineering estimate of a non-electrically-heated home",
+      "verified_on": "2026-12-30"
+    },
+    "self_consumption_share": {
+      "value": {
+        "at_full_offset": {
+          "low": "0.30",
+          "high": "0.50"
+        },
+        "at_quarter_offset": {
+          "low": "0.52",
+          "high": "0.80"
+        }
+      },
+      "status": "assumption",
+      "source": "Share of solar used in the home as it is produced, without a battery",
+      "verified_on": "2026-12-30",
+      "note": "Interpolated on production / consumption."
+    },
+    "roof": {
+      "value": {
+        "usable_fraction": "0.70",
+        "kw_per_m2": "0.20"
+      },
+      "status": "assumption",
+      "source": "Setbacks and obstructions; roughly 430-450 W panels",
+      "verified_on": "2026-12-30"
+    },
+    "annual_degradation": {
+      "value": "0.005",
+      "status": "assumption",
+      "source": "Typical panel warranty degradation",
+      "verified_on": "2026-12-30"
+    },
+    "min_system_kw": {
+      "value": "1.0",
+      "status": "assumption",
+      "source": "Below this the widget offers booking only",
+      "verified_on": "2026-12-30"
+    },
+    "max_offset": {
+      "value": "1.00",
+      "status": "assumption",
+      "source": "Sized to the home's own annual use, never above it",
+      "verified_on": "2026-12-30"
+    },
+    "horizon_years": {
+      "value": 25,
+      "status": "assumption",
+      "source": "Longest break-even the widget will show",
+      "verified_on": "2026-12-30"
+    },
+    "yields_kwh_per_kw": {
+      "vancouver": {
+        "value": "1009",
+        "status": "secondary",
+        "source": "NRCan table as republished by d-central.tech",
+        "verified_on": "2026-12-30",
+        "url": "https://d-central.tech/canadian-solar-resource/",
+        "note": "Second-hand NRCan table. NOT a fresh NRCan PV-potential run."
+      },
+      "victoria": {
+        "value": "1091",
+        "status": "secondary",
+        "source": "NRCan table as republished by d-central.tech",
+        "verified_on": "2026-12-30",
+        "url": "https://d-central.tech/canadian-solar-resource/",
+        "note": "Second-hand NRCan table. NOT a fresh NRCan PV-potential run."
+      }
+    },
+    "default_city": "vancouver",
+    "price_per_watt": {
+      "value": {
+        "low": "2.60",
+        "high": "3.27"
+      },
+      "status": "secondary",
+      "source": "Published 2026 BC guides",
+      "verified_on": "2026-12-30",
+      "url": "https://greenbuildingcanada.ca/solar-panels-cost-canada/",
+      "note": "Before sales tax. Installer overrides this with its own prices."
+    },
+    "energy_rate": {
+      "value": {
+        "low": "0.1187",
+        "high": "0.1408"
+      },
+      "status": "secondary",
+      "source": "BC Hydro tier 1 and tier 2, as reported by Castanet",
+      "verified_on": "2026-12-30",
+      "url": "https://www.castanet.net/news/BC/628121/New-BC-Hydro-rules-cloud-the-future-of-residential-solar"
+    },
+    "export_rate": {
+      "value": "0.10",
+      "status": "verified",
+      "source": "BC Hydro Rate Schedule 2289, effective 2026-07-01",
+      "verified_on": "2026-12-30",
+      "url": "https://app.bchydro.com/accounts-billing/electrical-connections/net-metering.html",
+      "note": "Surplus is measured over the billing cycle and credited in dollars each cycle."
+    },
+    "fixed_monthly_charge": {
+      "value": {
+        "low": "6",
+        "high": "8"
+      },
+      "status": "assumption",
+      "source": "Basic charge",
+      "verified_on": "2026-12-30"
+    },
+    "bill_multiplier": {
+      "value": "1.05",
+      "status": "assumption",
+      "source": "5% GST on imported energy",
+      "verified_on": "2026-12-30"
+    },
+    "carbon_kg_per_kwh": {
+      "value": "0.018064",
+      "status": "secondary",
+      "source": "ECCC National Inventory Report 1990-2024 (2026), consumption intensity for 2024, as republished by GreenCalculus",
+      "verified_on": "2026-12-30",
+      "url": "https://greencalculus.com/factors/canada-emission-factors/",
+      "note": "kg CO2e per kWh"
+    }
+  }
+}

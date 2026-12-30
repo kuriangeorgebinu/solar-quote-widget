@@ -1,0 +1,215 @@
+{
+  "version_id": "AB-2027.01.1",
+  "province": "AB",
+  "effective_from": "2027-01-01",
+  "effective_to": "2028-12-31",
+  "review_by": "2027-03-31",
+  "change_note": "Rate of Last Resort for 2027-2028.",
+  "params": {
+    "performance_ratio": {
+      "value": "0.75",
+      "status": "secondary",
+      "source": "NRCan photovoltaic potential maps use a performance ratio of 0.75",
+      "verified_on": "2026-12-30",
+      "url": "https://natural-resources.canada.ca/energy-sources/renewable-energy/photovoltaic-potential-solar-resource-maps-canada"
+    },
+    "yield_factor": {
+      "value": {
+        "low": "0.85",
+        "high": "1.05"
+      },
+      "status": "assumption",
+      "source": "Allowance for roof direction, tilt, shade and snow",
+      "verified_on": "2026-12-30",
+      "note": "Calibrate against real proposals."
+    },
+    "monthly_production_shape": {
+      "value": [
+        "0.053",
+        "0.069",
+        "0.097",
+        "0.102",
+        "0.107",
+        "0.107",
+        "0.113",
+        "0.106",
+        "0.089",
+        "0.073",
+        "0.050",
+        "0.034"
+      ],
+      "status": "assumption",
+      "source": "Engineering estimate of monthly production shares",
+      "verified_on": "2026-12-30",
+      "note": "Replace with NRCan monthly values."
+    },
+    "monthly_load_shape": {
+      "value": [
+        "0.100",
+        "0.088",
+        "0.088",
+        "0.078",
+        "0.075",
+        "0.075",
+        "0.082",
+        "0.082",
+        "0.075",
+        "0.078",
+        "0.084",
+        "0.095"
+      ],
+      "status": "assumption",
+      "source": "Engineering estimate of a non-electrically-heated home",
+      "verified_on": "2026-12-30"
+    },
+    "self_consumption_share": {
+      "value": {
+        "at_full_offset": {
+          "low": "0.30",
+          "high": "0.50"
+        },
+        "at_quarter_offset": {
+          "low": "0.52",
+          "high": "0.80"
+        }
+      },
+      "status": "assumption",
+      "source": "Share of solar used in the home as it is produced, without a battery",
+      "verified_on": "2026-12-30",
+      "note": "Interpolated on production / consumption."
+    },
+    "roof": {
+      "value": {
+        "usable_fraction": "0.70",
+        "kw_per_m2": "0.20"
+      },
+      "status": "assumption",
+      "source": "Setbacks and obstructions; roughly 430-450 W panels",
+      "verified_on": "2026-12-30"
+    },
+    "annual_degradation": {
+      "value": "0.005",
+      "status": "assumption",
+      "source": "Typical panel warranty degradation",
+      "verified_on": "2026-12-30"
+    },
+    "min_system_kw": {
+      "value": "1.0",
+      "status": "assumption",
+      "source": "Below this the widget offers booking only",
+      "verified_on": "2026-12-30"
+    },
+    "max_offset": {
+      "value": "1.00",
+      "status": "assumption",
+      "source": "Sized to the home's own annual use, never above it",
+      "verified_on": "2026-12-30"
+    },
+    "horizon_years": {
+      "value": 25,
+      "status": "assumption",
+      "source": "Longest break-even the widget will show",
+      "verified_on": "2026-12-30"
+    },
+    "yields_kwh_per_kw": {
+      "calgary": {
+        "value": "1291",
+        "status": "secondary",
+        "source": "NRCan table as cited by SolarQuotes.ca (page updated 2026-12-16), checked by Linda, Week 1 desk validation",
+        "verified_on": "2026-12-30",
+        "note": "Second-hand NRCan table. NOT a fresh NRCan PV-potential run."
+      },
+      "edmonton": {
+        "value": "1244",
+        "status": "secondary",
+        "source": "NRCan table as cited by SolarQuotes.ca (page updated 2026-12-16), checked by Linda, Week 1 desk validation",
+        "verified_on": "2026-12-30",
+        "note": "Second-hand NRCan table. NOT a fresh NRCan PV-potential run."
+      }
+    },
+    "default_city": "edmonton",
+    "price_per_watt": {
+      "value": {
+        "low": "2.40",
+        "high": "3.10"
+      },
+      "status": "secondary",
+      "source": "Published 2026 Alberta guides",
+      "verified_on": "2026-12-30",
+      "url": "https://volts.ca/blogs/educational/solar-panels-cost-in-canada",
+      "note": "Before sales tax. Installer overrides this with its own prices."
+    },
+    "default_energy_rate": {
+      "value": {
+        "enmax": "0.1085",
+        "epcor": "0.1081",
+        "fortisalberta": "0.1081",
+        "atco": "0.1082"
+      },
+      "status": "verified",
+      "source": "Rate of Last Resort, Utilities Consumer Advocate",
+      "verified_on": "2026-12-30",
+      "url": "https://www.ucahelps.alberta.ca/regulated-rates.aspx",
+      "note": "The default energy charge. It sets the export credit ONLY for a customer billed on the default rate with no separate written export rate. Not a guaranteed solar payout."
+    },
+    "default_utility": "enmax",
+    "solar_club": {
+      "value": {
+        "high": "0.35",
+        "low": "0.059",
+        "high_months": [
+          4,
+          5,
+          6,
+          7,
+          8,
+          9
+        ]
+      },
+      "status": "secondary",
+      "source": "Solar Club HI/LO rates as reported for 2026-10-15",
+      "verified_on": "2026-12-30",
+      "url": "https://xolar.ca/blog/alberta-solar-rebates/",
+      "note": "Set by the retailer and can change. The rate applies to imports as well as exports. High-rate months are our assumption."
+    },
+    "variable_delivery_rate": {
+      "value": {
+        "low": "0.030",
+        "high": "0.055"
+      },
+      "status": "assumption",
+      "source": "Per-kWh transmission, distribution and riders; varies by utility",
+      "verified_on": "2026-12-30"
+    },
+    "fixed_monthly_charge": {
+      "value": {
+        "low": "40",
+        "high": "75"
+      },
+      "status": "assumption",
+      "source": "Fixed delivery and administration charges; varies by utility",
+      "verified_on": "2026-12-30"
+    },
+    "bill_multiplier": {
+      "value": "1.05",
+      "status": "assumption",
+      "source": "5% GST on imported energy",
+      "verified_on": "2026-12-30"
+    },
+    "leftover_credit_payout": {
+      "value": "yearly",
+      "status": "verified",
+      "source": "Retailer must pay out unused credits once a year",
+      "verified_on": "2026-12-30",
+      "url": "https://ucahelps.alberta.ca/micro-generation.aspx"
+    },
+    "carbon_kg_per_kwh": {
+      "value": "0.346102",
+      "status": "secondary",
+      "source": "ECCC National Inventory Report 1990-2024 (2026), consumption intensity for 2024, as republished by GreenCalculus",
+      "verified_on": "2026-12-30",
+      "url": "https://greencalculus.com/factors/canada-emission-factors/",
+      "note": "kg CO2e per kWh"
+    }
+  }
+}

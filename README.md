@@ -26,6 +26,7 @@ Frontend deploys on **AWS Lightsail, ca-central-1 (Montreal)** where available. 
 
 ## Repo layout (planned)
 
+- `backend/` — rules engine, API, agent tools, booking, messaging, CRM export (in progress).
 - `prototype/` — Week 1 clickable prototype (done).
 - `widget/` — production single-snippet iframe embed (next).
 - `dashboard/` — production installer dashboard (next).
