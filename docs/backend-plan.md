@@ -13,7 +13,7 @@ Full design: [backend-design.md](backend-design.md). Contract: [upload-to-quote-
 - [x] The nine points in design section 9 answered, and v2.0.2 approved by Nova
 - [x] The reference oracle runs, with its engine and rules file in the repo
 - [x] Backend design finalized against it
-- [x] Chip's Design Pack schema v1.1.0 in the repo
+- [x] Chip's Design Pack schema v1.1.1 in the repo
 - [ ] Chip decides the schema conflicts in design section 5.3
 - [ ] Nova confirms the design set
 

@@ -6,7 +6,7 @@
 | Date | 2026-12-30 |
 | Status | Finalized against contract **v2.0.3**, for Nova's gate check. **Feature coding is paused. Deployment waits until the app is ready.** |
 | Contract | [`upload-to-quote-api.md`](upload-to-quote-api.md) is the authority for routes, names and shapes. If this document disagrees with it, the contract wins |
-| Schema | [`upload/design_pack.schema.json`](../upload/design_pack.schema.json) v1.1.0. [Section 5](#5-design-pack) maps to it and lists where it conflicts with the contract |
+| Schema | [`upload/design_pack.schema.json`](../upload/design_pack.schema.json) v1.1.1. [Section 5](#5-design-pack) maps to it and lists where it conflicts with the contract |
 | Related | [Plan](backend-plan.md), [Lightsail plan](../deploy/lightsail-plan.md), [widget backend](../backend/README.md) |
 
 ## 1. What we are building
@@ -175,7 +175,7 @@ A **missing** Tier 1 value leads to `blocked`, which a person can fix by typing 
 
 ## 5. Design Pack
 
-The canonical shape is [`upload/design_pack.schema.json`](../upload/design_pack.schema.json) v1.1.0, owned by Chip. The parked branch holds an older shape of my own, which will be replaced.
+The canonical shape is [`upload/design_pack.schema.json`](../upload/design_pack.schema.json) v1.1.1, owned by Chip. The parked branch holds an older shape of my own, which will be replaced.
 
 **What it fixes:** every value carries `source` (file, page or cell, optional crop) and `confidence`; anything not found is in `missing`; `job_type` is `commercial`; no extra fields are allowed.
 `fields[]` is derived from the Design Pack and never stored separately, so the two can't drift.
@@ -220,6 +220,8 @@ The canonical shape is [`upload/design_pack.schema.json`](../upload/design_pack.
 showing only the first.
 
 ### 5.3 Where the schema and the contract conflict
+
+> **Settled in schema v1.1.1, 2026-12-30.** The table below describes v1.1.0. It will be replaced with the outcomes once Chip's decisions document is in the repo.
 
 Checked by running the schema. **None of these is fixed here. They are Chip's to decide, ideally as v1.1.1 before coding restarts.**
 

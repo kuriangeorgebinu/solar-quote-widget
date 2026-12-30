@@ -35,12 +35,20 @@
           "description": "Uploaded filename.",
           "type": "string"
         },
+        "file_id": {
+          "description": "File row id (upload_job_files.id) of the source document, so the review UI can link the value back to its file. Absent for values from the upload form.",
+          "type": "string"
+        },
         "page": {
           "description": "Page number (PDF) or sheet/cell (Excel, e.g. 'BOM!B12').",
           "type": [
             "integer",
             "string"
           ]
+        },
+        "snippet": {
+          "description": "Quoted text from the source (the matched line), shown beside the value on the review screen. Production extraction must populate it for every document-derived value.",
+          "type": "string"
         }
       },
       "required": [
@@ -71,7 +79,7 @@
   "$id": "https://solar-quote-widget.local/schemas/design_pack.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Design Pack schema v1.1.0 — COMMERCIAL ONLY (Dec 30, 2026). The canonical contract between document extraction and pricing for the upload-to-quote agent. The LLM extracts and proposes; the deterministic rules engine prices; the agent never writes money. Every value carries its source and confidence. Anything the extractor cannot find is listed in `missing` — never guessed, never defaulted. Buyer: SMALL COMMERCIAL installer (50-250 kWp) who receives a PVsyst report and plan set from an outside designer and rebuilds the price in a spreadsheet. Residential packs are refused at intake and no residential rebate path ever appears in a commercial quote. Owner: Chip (implementation). Extraction owner: Claude (backend).",
+  "description": "Design Pack schema v1.1.1 — COMMERCIAL ONLY (Dec 30, 2026). The canonical contract between document extraction and pricing for the upload-to-quote agent. The LLM extracts and proposes; the deterministic rules engine prices; the agent never writes money. Every value carries its source and confidence. Anything the extractor cannot find is listed in `missing` — never guessed, never defaulted. Buyer: SMALL COMMERCIAL installer (50-250 kWp) who receives a PVsyst report and plan set from an outside designer and rebuilds the price in a spreadsheet. Residential packs are refused at intake and no residential rebate path ever appears in a commercial quote. Owner: Chip (implementation). Extraction owner: Claude (backend).",
   "properties": {
     "extraction_version": {
       "description": "Extractor build that produced this pack, e.g. 'extraction-0.3.0'. Every estimate stores it.",
@@ -79,7 +87,7 @@
     },
     "fields": {
       "additionalProperties": false,
-      "description": "Extracted values. Tier 1 fields (system_kwp, module_count, module_make_model, inverter_make_model, inverter_kw_ac, inverter_count, annual_yield_kwh, p50_kwh, designer_name) must be 100% exact on the golden set.",
+      "description": "Extracted values. Tier 1 fields (system_kwp, module_count, module_make_model, inverter_make_model, inverter_kw_ac, inverter_count, annual_yield_kwh, p50_kwh, specific_yield_kwh_per_kwp) must be 100% exact on the golden set. specific_yield_kwh_per_kwp is Tier 1 for accuracy but is derived as annual_yield_kwh / system_kwp when not printed, so a missing value never blocks. designer_name is Tier 2: shown on the quote, never blocking.",
       "properties": {
         "annual_yield_kwh": {
           "$ref": "#/$defs/valued_field",
@@ -91,7 +99,7 @@
         },
         "battery_kwh": {
           "$ref": "#/$defs/valued_field",
-          "description": "Optional. Usable capacity, kWh."
+          "description": "Optional. Nameplate capacity, kWh, from the spec sheet or PVsyst Battery block. Not 'Stored energy' (usable energy)."
         },
         "battery_make_model": {
           "$ref": "#/$defs/valued_field",
@@ -106,7 +114,7 @@
         },
         "designer_name": {
           "$ref": "#/$defs/valued_field",
-          "description": "Tier 1 (commercial). The outside designer who issued the PVsyst report and plan set."
+          "description": "Tier 2 (commercial). The outside designer who issued the PVsyst report and plan set; fill in at review when the documents do not name one. A missing value never blocks approval."
         },
         "inverter_count": {
           "$ref": "#/$defs/valued_field",
@@ -162,7 +170,7 @@
         },
         "specific_yield_kwh_per_kwp": {
           "$ref": "#/$defs/valued_field",
-          "description": "Tier 1. kWh/kWp/yr."
+          "description": "Tier 1 for accuracy. kWh/kWp/yr. Derived as annual_yield_kwh / system_kwp when not printed; a missing value never blocks. A printed value disagreeing with the derived figure by more than 5% flags yield_mismatch."
         },
         "string_count": {
           "$ref": "#/$defs/valued_field",
@@ -193,7 +201,11 @@
               "marketing_price_ignored",
               "scan_degraded",
               "low_confidence",
-              "refused"
+              "refused",
+              "rate_card_overlap",
+              "cost_ceiling",
+              "stale_rate_card",
+              "unpriced_line_item"
             ],
             "type": "string"
           },
@@ -223,7 +235,7 @@
       "type": "string"
     },
     "line_items": {
-      "description": "Equipment + quantities from the BOM, each with source and confidence. Marketing-copy numbers are never line items.",
+      "description": "Equipment + quantities from the BOM, each with source and confidence. Marketing-copy numbers are never line items. A row with no price is stored with quantity / unit_price_cad / extended_cad null and flagged unpriced_line_item; it is excluded from the BOM total and blocks approval until priced or removed.",
       "items": {
         "additionalProperties": false,
         "properties": {
@@ -234,16 +246,25 @@
             "type": "string"
           },
           "extended_cad": {
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "quantity": {
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "source": {
             "$ref": "#/$defs/source"
           },
           "unit_price_cad": {
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ]
           }
         },
         "required": [
@@ -269,17 +290,19 @@
       "type": "string"
     },
     "rule_version": {
-      "description": "Rule set version used for pricing, e.g. '1.0.0'. Must equal the loaded rules version.",
+      "description": "Pricing-rule version used for this pack. For commercial packs this is the API contract version that priced it (e.g. '2.0.2'); the commercial pricing rule is contract section 5, not a rule file.",
       "type": "string"
     },
     "status": {
       "description": "blocked = a disagreement, a missing Tier 1 field, or a red-team refusal. Nothing blocked can be approved.",
       "enum": [
+        "draft",
         "extracting",
         "needs_review",
         "blocked",
         "ready",
-        "approved"
+        "approved",
+        "extraction_failed"
       ],
       "type": "string"
     },
