@@ -1,6 +1,6 @@
 # Backend plan: small commercial target
 
-Updated 2026-12-30 for contract **v2.0.5**. **Coding is paused until Nova confirms the design set is complete. Deployment waits until the app is ready.**
+Updated 2026-12-30 for contract **v2.0.6**. **Coding is paused until Nova confirms the design set is complete. Deployment waits until the app is ready.**
 
 **Lead product:** upload-to-quote. **Buyer:** a small commercial installer, 50–250 kWp, Alberta and Ontario first, who gets a PVsyst report and plan set from an outside designer and rebuilds the price in a
 spreadsheet. **Supporting piece:** the instant-quote widget, which stays as it is. Its rules are residential.
@@ -9,13 +9,13 @@ Full design: [backend-design.md](backend-design.md). Contract: [upload-to-quote-
 
 ## Before coding restarts
 
-- [x] One API contract in the repo, v2.0.5
+- [x] One API contract in the repo, v2.0.6
 - [x] The nine points in design section 9 answered, and v2.0.2 approved by Nova
-- [x] Reference oracle 0.2.1 in the repo, pricing from contract section 5
-- [x] Golden set rebuilt, with a two-column pack. The upload suite runs on GitHub: 82 pass, 1 expected failure
+- [x] Reference oracle 0.2.2 in the repo, pricing from contract section 5
+- [x] Golden set rebuilt, with a two-column pack. The upload suite runs on GitHub: 119 pass, 1 expected failure
 - [ ] Open oracle findings in design section 5.4
 - [x] Backend design finalized against it
-- [x] Chip's Design Pack schema v1.1.2 in the repo
+- [x] Chip's Design Pack schema v1.1.3 in the repo
 - [x] The schema conflicts in design section 5.3 settled
 - [ ] Nova confirms the design set
 
@@ -37,7 +37,7 @@ Parked code from `wip/upload-to-quote-backend` is reused only where it fits the 
 
 | Who | What |
 | --- | --- |
-| Chip | The open oracle findings (design 5.4), first of all several batteries priced as one |
+| Chip | The open oracle findings (design 5.4), first of all a quantity written inside a battery's description |
 | GPT | The changes in contract section 8, plus v2.0.2: `pdf_password` with a note that an unlocked copy is kept, two new error codes, `review_by` on rate cards, `site_address`, empty margin, and polling that stops at `needs_review` |
 | Linda | 10 real PVsyst reports with the installers' own final prices, client details removed |
 | Kurian, through Nova | Cost ceiling, retention, email provider, public or private repo |

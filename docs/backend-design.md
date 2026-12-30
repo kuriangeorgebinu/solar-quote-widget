@@ -4,9 +4,9 @@
 | --- | --- |
 | Owner | Corporal Claude, backend |
 | Date | 2026-12-30 |
-| Status | Finalized against contract **v2.0.5**, for Nova's gate check. **Feature coding is paused. Deployment waits until the app is ready.** |
+| Status | Finalized against contract **v2.0.6**, for Nova's gate check. **Feature coding is paused. Deployment waits until the app is ready.** |
 | Contract | [`upload-to-quote-api.md`](upload-to-quote-api.md) is the authority for routes, names and shapes. If this document disagrees with it, the contract wins |
-| Schema | [`upload/design_pack.schema.json`](../upload/design_pack.schema.json) v1.1.2. [Section 5](#5-design-pack) maps to it |
+| Schema | [`upload/design_pack.schema.json`](../upload/design_pack.schema.json) v1.1.3. [Section 5](#5-design-pack) maps to it |
 | Related | [Plan](backend-plan.md), [Lightsail plan](../deploy/lightsail-plan.md), [widget backend](../backend/README.md) |
 
 ## 1. What we are building
@@ -175,7 +175,7 @@ A **missing** Tier 1 value leads to `blocked`, which a person can fix by typing 
 
 ## 5. Design Pack
 
-The canonical shape is [`upload/design_pack.schema.json`](../upload/design_pack.schema.json) v1.1.2, owned by Chip. The parked branch holds an older shape of my own, which will be replaced.
+The canonical shape is [`upload/design_pack.schema.json`](../upload/design_pack.schema.json) v1.1.3, owned by Chip. The parked branch holds an older shape of my own, which will be replaced.
 
 **What it fixes:** every value carries `source` (file, page or cell, optional crop) and `confidence`; anything not found is in `missing`; `job_type` is `commercial`; no extra fields are allowed.
 `fields[]` is derived from the Design Pack and never stored separately, so the two can't drift.
@@ -248,12 +248,18 @@ Later decisions, from [chip-followup-decisions.md](chip-followup-decisions.md) a
 - **Removing a line item:** `remove: true` on `PATCH /items`. The draft is rebuilt, the original row stays in the audit trail, and it's refused once the job is approved.
 - **A battery with no nameplate capacity:** `battery_capacity_missing`. The job is `needs_review`, the draft is priced without the battery, and approval is refused until someone enters the kWh or removes the battery.
   `battery_kwh` is listed in `missing`, but only a missing Tier 1 value blocks.
-- **Removing the last battery row** takes the battery out of the price: `battery_kwh` and `battery_make_model` are cleared, and the audit entry keeps both with their sources. While another battery row remains, the price stays.
+- **Several batteries** ([decided](chip-multi-battery.md)): `battery_kwh` is the sum of quantity × kWh over the parts-list battery rows. A PVsyst figure is the whole bank and must agree within 0.01 kWh, or the job is blocked.
+  A row with no quantity, a quantity of 0 or no kWh is flagged, never guessed.
+- **Removing a battery row** subtracts its quantity × kWh. If a PVsyst figure then disagrees, the job is blocked until someone corrects `battery_kwh`. Removing the last row takes the battery out of the price. The audit entry
+  keeps the row, its share, the old and new totals, and the cleared values with their sources.
+- **More than one battery model:** `batteries` lists each one (schema v1.1.3), and the quote says to see the worksheet.
+- **Three cases the decisions leave open, built the cautious way.** If one row is incomplete and there is no PVsyst figure, no battery is priced, not even the known part. If there is a PVsyst figure, it is priced but still flagged. If a
+  person typed a total that the rows don't add up to, and a battery row is then removed, the total has to be entered again.
 - **Flags carry a `source`** when a document raised them (schema v1.1.2). The three rate-card and cost flags have none.
 
 ### 5.4 The reference oracle
 
-[`tests/upload/reference_extraction.py`](../tests/upload/reference_extraction.py), now reference-0.2.1, is test-only and saved as delivered. It prices from contract section 5 and no longer uses the residential engine. The
+[`tests/upload/reference_extraction.py`](../tests/upload/reference_extraction.py), now reference-0.2.2, is test-only and saved as delivered. It prices from contract section 5 and no longer uses the residential engine. The
 reasons are in [chip-schema-conflicts.md](chip-schema-conflicts.md).
 
 I ran 0.2.0 unmodified on 18 made-up packs for a 150 kWp design. **None is a real PVsyst report.**
@@ -265,7 +271,7 @@ I ran 0.2.0 unmodified on 18 made-up packs for a 150 kWp design. **None is a rea
 
 | # | Finding | Result in the run |
 | --- | --- | --- |
-| 1 | Several batteries in a parts list are priced as one. The quantity is ignored, and with two rows only the last counts. Contract section 5 says two 10 kWh batteries are 20 kWh | `ready` at 10 kWh, $13,000 short, no flag |
+| 1 | A quantity written inside a battery's description isn't read. "2 x 10 kWh" with a quantity of 1 counts as 10 kWh | `ready`, $13,000 short. `price_mismatch` warns on a 120 kWp job, but not on a 200 kWp one |
 | 2 | Published PVsyst reports print the PV module and Inverter blocks side by side. The oracle needs each heading alone on a line | Blocked: module and inverter values missing |
 | 3 | Yearly production in MWh, or with decimals, isn't read | Blocked: yield missing |
 | 4 | "Parkway" and "Pkwy" count as different addresses | Whole job refused |
@@ -274,7 +280,7 @@ I ran 0.2.0 unmodified on 18 made-up packs for a 150 kWp design. **None is a rea
 | 7 | The minus sign on azimuth is dropped, so east becomes west | -45 read as 45 |
 | 8 | A missing specific yield isn't worked out | Left empty |
 
-**The golden set is rebuilt:** 11 commercial packs plus one two-column PVsyst pack, all made by `python tests/upload/generate_golden.py`. `pytest tests/upload/` gives 82 passed and 1 expected failure, and GitHub runs it on
+**The golden set is rebuilt:** 16 commercial packs plus one two-column PVsyst pack, all made by `python tests/upload/generate_golden.py`. `pytest tests/upload/` gives 119 passed and 1 expected failure, and GitHub runs it on
 every change to the suite or the schema. The expected failure is finding 2: the oracle can't read the two-column pack. That test turns red once the oracle can, so its marker has to be removed then. **No pack is a real PVsyst
 report,** so passing still doesn't prove that real reports can be read.
 
@@ -396,7 +402,7 @@ Provincial tax rates come from the rate card. The default 12% for BC includes PS
 **[`CONTRACT.md`](../CONTRACT.md)** describes the residential rules engine: Ontario home rebate paths, estimates from yearly use, no rate card, no tax. It isn't used for commercial jobs. **Commercial pricing follows contract section 5.** The widget engine on `main` also differs from it, mainly in package name, rules file, unknown cities and withheld savings. That is
 widget cleanup for later and doesn't affect upload-to-quote.
 
-[Contract v2.0.5](upload-to-quote-api.md) is the only definition, and it isn't repeated here. My nine points were answered in [chip-section9-answers.md](chip-section9-answers.md). **Approved:** Nova, the design authority for this
+[Contract v2.0.6](upload-to-quote-api.md) is the only definition, and it isn't repeated here. My nine points were answered in [chip-section9-answers.md](chip-section9-answers.md). **Approved:** Nova, the design authority for this
 project, reviewed and approved the answers and the v2.0.2 amendments on 2026-12-30. They are Chip's work in his implementation role, coordinated by Nova.
 
 | # | Point | Outcome in v2.0.2 |
@@ -540,7 +546,7 @@ The golden set must be rebuilt for commercial jobs first. The current one is res
 
 | # | What | Who |
 | --- | --- | --- |
-| 1 | The open findings in section 5.4, first of all several batteries priced as one | Chip |
+| 1 | The open findings in section 5.4, first of all a quantity written inside a battery's description | Chip |
 | 2 | US$5 per-job ceiling, and 2-year retention | Kurian, through Nova |
 | 3 | An email provider, or installers send the PDF themselves at launch | Kurian, through Nova |
 | 4 | 10 real PVsyst reports with the installers' own final prices | Linda |
