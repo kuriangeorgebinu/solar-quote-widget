@@ -1,7 +1,8 @@
 # Upload-to-Quote — Integration Contract (API + data)
 
 Owner: Chip (implementation / integration). Backend owner: Claude. Frontend owner: GPT.
-Status: **v2.0.2 reconciled, Dec 30, 2026. THE single contract.** (v2.0.2: the amendments
+Status: **v2.0.3 reconciled, Dec 30, 2026. THE single contract.** (v2.0.3: approval is
+refused while any line item is unpriced. v2.0.2: the amendments
 in `docs/chip-section9-answers.md` — `pdf_password` field, `wrong_password` and `infected`
 codes, key wording corrected, `cost_basis_cad` and `margin_cad` null at launch, required
 `review_by` on rate cards, optional `site_address`, four-status polling set — and fuller §5
@@ -81,7 +82,7 @@ widget key. Upload routes use the installer admin key; a widget key is refused.
 | `POST /api/v1/upload-jobs/{job_id}/quote` | Build (or rebuild) the draft quotation from the current Design Pack: deterministic engine + installer rate card. Returns the draft quote JSON (line items, totals, cost only, DRAFT label, rule version, extraction version, rate-card version). Never a final price — the response is always labelled `draft`. |
 | `GET /api/v1/upload-jobs/{job_id}/quotation` | Returns the approved quotation data (items, totals, system summary, validity, terms, branding) for the web view, plus a `pdf_url` for the rendered PDF. 409 until approved. |
 | `GET /api/v1/upload-jobs/{job_id}/quotation.pdf` | Client-facing quotation PDF, generated from the APPROVED data only, so the PDF and the dashboard can never disagree. Returns 409 until the job is approved. |
-| `POST /api/v1/upload-jobs/{job_id}/approve` | Named-approver sign-off. Body: `{ approver_name, checklist: ["checked_sources", "checked_province_and_tax", "understands_approved_data_only"] }`. The server must reject approval when: any low-confidence field is unconfirmed, the approver name is missing, any checklist item is unticked, or the job is `blocked` or any Tier 1 field is `missing`. On success the job becomes `approved` and the approved data object is frozen (versioned) — later rate-card changes must not rewrite it. The approval is permanent and stored with a snapshot hash. |
+| `POST /api/v1/upload-jobs/{job_id}/approve` | Named-approver sign-off. Body: `{ approver_name, checklist: ["checked_sources", "checked_province_and_tax", "understands_approved_data_only"] }`. The server must reject approval when: any low-confidence field is unconfirmed, the approver name is missing, any checklist item is unticked, the job is `blocked`, any Tier 1 field is `missing`, or any line item is unpriced (price it or remove it first). On success the job becomes `approved` and the approved data object is frozen (versioned) — later rate-card changes must not rewrite it. The approval is permanent and stored with a snapshot hash. |
 | `POST /api/v1/upload-jobs/{job_id}/send` | Sends the client quotation to the client. Must reject unless the job is `approved`. Returns the sent quotation id and timestamp. |
 | `GET /api/v1/rate-cards/current` and `POST /api/v1/rate-cards` | Installer rate card (§5). New versions are dated; approved quotes keep the version they were priced under. `GET /api/v1/rate-cards` lists versions. |
 | `GET /api/v1/branding` and `PUT /api/v1/branding` | `{ company_name, logo_url, primary_colour, quote_validity_days, terms }`. |

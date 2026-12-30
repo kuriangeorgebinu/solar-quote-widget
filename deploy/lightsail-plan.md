@@ -3,7 +3,7 @@
 > **Design artifact only. Deployment is on hold** (Kurian, December 30, 2026): the app comes first. Nothing here is a build step, and nothing has been created.
 >
 > Chip's base plan, which the addendum calls "the base plan above", hasn't reached this repo. The addendum below is his text with two corrections, to
-> bucket keys and signed links, from points 8 and 9 of [the section 9 answers](../docs/chip-section9-answers.md). It cites contract v2.0.0; the current contract is v2.0.2.
+> bucket keys and signed links, from points 8 and 9 of [the section 9 answers](../docs/chip-section9-answers.md). It cites contract v2.0.0; the current contract is v2.0.3.
 
 ## Addendum — Upload-to-Quote staging (Dec 30, 2026; Chip, implementation)
 Status: PLAN ONLY. Nothing has been created. Nothing bills yet. This addendum covers

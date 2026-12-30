@@ -4,7 +4,7 @@
 | --- | --- |
 | Owner | Corporal Claude, backend |
 | Date | 2026-12-30 |
-| Status | Finalized against contract **v2.0.2**, for Nova's gate check. **Feature coding is paused. Deployment waits until the app is ready.** |
+| Status | Finalized against contract **v2.0.3**, for Nova's gate check. **Feature coding is paused. Deployment waits until the app is ready.** |
 | Contract | [`upload-to-quote-api.md`](upload-to-quote-api.md) is the authority for routes, names and shapes. If this document disagrees with it, the contract wins |
 | Schema | [`upload/design_pack.schema.json`](../upload/design_pack.schema.json) v1.1.0. [Section 5](#5-design-pack) maps to it and lists where it conflicts with the contract |
 | Related | [Plan](backend-plan.md), [Lightsail plan](../deploy/lightsail-plan.md), [widget backend](../backend/README.md) |
@@ -379,7 +379,7 @@ Provincial tax rates come from the rate card. The default 12% for BC includes PS
 can't price a commercial job. **Commercial pricing follows contract section 5.** The widget engine on `main` also differs from it, mainly in package name, rules file, unknown cities and withheld savings. Chip decides
 which side changes.
 
-[Contract v2.0.2](upload-to-quote-api.md) is the only definition, and it isn't repeated here. My nine points were answered in [chip-section9-answers.md](chip-section9-answers.md). **Approved:** Nova, the design authority for this
+[Contract v2.0.3](upload-to-quote-api.md) is the only definition, and it isn't repeated here. My nine points were answered in [chip-section9-answers.md](chip-section9-answers.md). **Approved:** Nova, the design authority for this
 project, reviewed and approved the answers and the v2.0.2 amendments on 2026-12-30. They are Chip's work in his implementation role, coordinated by Nova.
 
 | # | Point | Outcome in v2.0.2 |

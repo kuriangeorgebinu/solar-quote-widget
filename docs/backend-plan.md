@@ -1,6 +1,6 @@
 # Backend plan: small commercial target
 
-Updated 2026-12-30 for contract **v2.0.2**. **Coding is paused until Nova confirms the design set is complete. Deployment waits until the app is ready.**
+Updated 2026-12-30 for contract **v2.0.3**. **Coding is paused until Nova confirms the design set is complete. Deployment waits until the app is ready.**
 
 **Lead product:** upload-to-quote. **Buyer:** a small commercial installer, 50–250 kWp, Alberta and Ontario first, who gets a PVsyst report and plan set from an outside designer and rebuilds the price in a
 spreadsheet. **Supporting piece:** the instant-quote widget, which stays as it is. Its rules are residential.
@@ -9,7 +9,7 @@ Full design: [backend-design.md](backend-design.md). Contract: [upload-to-quote-
 
 ## Before coding restarts
 
-- [x] One API contract in the repo, v2.0.2
+- [x] One API contract in the repo, v2.0.3
 - [x] The nine points in design section 9 answered, and v2.0.2 approved by Nova
 - [x] The reference oracle runs, with its engine and rules file in the repo
 - [x] Backend design finalized against it
