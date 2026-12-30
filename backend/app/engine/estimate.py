@@ -174,11 +174,10 @@ class _Builder:
             sz.annual_kwh_from_bill(bill, self.multiplier, fixed[0], rate[0]),
         )
 
-    def cases(self, kwh: Decimal, kw: Decimal) -> list[_Case]:
+    def cases(self, kwh: Decimal, kw: Decimal, production: tuple[Decimal, Decimal] | None = None) -> list[_Case]:
         shares = self.rule.value("self_consumption_share")
         found = []
-        for factor in self.rule.pair("yield_factor"):
-            solar = kw * self.yield_kwh * factor
+        for solar in production or [kw * self.yield_kwh * f for f in self.rule.pair("yield_factor")]:
             for end in ("low", "high"):
                 share = st.self_consumption_share(
                     solar / kwh, Decimal(shares["at_quarter_offset"][end]), Decimal(shares["at_full_offset"][end]))
@@ -291,6 +290,54 @@ def _best_worst(values: list) -> tuple:
     return min(known, default=None), (max(known) if known and len(known) == len(values) else None)
 
 
+def _make_path(key: str, value: Valuer, rebate_fn: RebateFn, conditions: tuple[str, ...],
+               groups: list[tuple[list[_Case], list[tuple[Decimal, Decimal, Decimal]]]], rule: RuleVersion) -> Path:
+    """groups: for each system size, its cases and its (kW, gross cost, battery cost) options."""
+    horizon, degradation = int(rule.value("horizon_years")), rule.dec("annual_degradation")
+    gross, rebates, net, outcomes = [], [], [], []
+    paybacks: list[Decimal | None] = []
+    breaks: list[int | None] = []
+    for cases, costs in groups:
+        found = [o for c in cases for o in value(c)]
+        outcomes += found
+        nets = []
+        for kw, cost, battery_cost in costs:
+            back = rebate_fn(kw, cost, battery_cost)
+            gross.append(cost)
+            rebates.append(back)
+            nets.append(cost - back)
+        net += nets
+        # Payback pairs cost and savings of the same system size.
+        for cost, o in product(nets, found):
+            paybacks.append((cost / o.savings).quantize(Decimal("0.1"), ROUND_HALF_UP) if o.savings > 0 else None)
+            breaks.append(st.break_even_year(cost, o.savings, degradation, horizon))
+    return Path(key, Range.of(gross), Range.of(rebates), Range.of(net), Range.of([o.savings for o in outcomes]),
+                _best_worst(paybacks), _best_worst(breaks), Range.of([o.offset for o in outcomes], ONE),
+                Range.of([o.credited for o in outcomes], ONE), conditions)
+
+
+@dataclass(frozen=True)
+class Design:
+    """A finished design with its own price, from the upload-to-quote flow."""
+    kw: Decimal
+    production: Range            # kWh a year
+    price: Decimal               # before tax
+    battery_price: Decimal = ZERO
+
+
+def evaluate_design(req: EstimateRequest, design: Design, rule: RuleVersion, on: date) -> tuple[Path, ...]:
+    """The same provincial paths as a ballpark, for one real design and price instead of a guess."""
+    if req.annual_kwh is None:
+        raise InputError("the home's yearly use is needed")
+    if rule.province != req.province or not rule.is_effective(on) or rule.is_stale(on):
+        raise InputError("no current rule for this province")
+    b = _Builder(req, rule)
+    cases = b.cases(req.annual_kwh, design.kw, (design.production.low, design.production.high))
+    costs = [(design.kw, design.price, design.battery_price)]
+    return tuple(_make_path(key, value, rebate_fn, conditions, [(cases, costs)], rule)
+                 for key, value, rebate_fn, _, conditions in b.paths())
+
+
 def build_estimate(req: EstimateRequest, rule: RuleVersion | None, on: date) -> Estimate:
     if rule is None:
         return booking_only(req, None, "no_current_rule")
@@ -319,33 +366,11 @@ def build_estimate(req: EstimateRequest, rule: RuleVersion | None, on: date) -> 
     prices = (price.low * 1000, price.high * 1000)
     sizes = [(kwh_low, kw_low), (kwh_mid, kw), (kwh_high, kw_high)]
     grid = {k: b.cases(*k) for k in dict.fromkeys(sizes)}
-    horizon, degradation = int(rule.value("horizon_years")), rule.dec("annual_degradation")
-
     paths = []
     for key, value, rebate_fn, extra, conditions in b.paths():
-        gross, rebates, net, outcomes = [], [], [], []
-        paybacks: list[Decimal | None] = []
-        breaks: list[int | None] = []
-        for size, cases in grid.items():
-            found = [o for c in cases for o in value(c)]
-            outcomes += found
-            nets = []
-            for per_kw, add_on in zip(prices, extra, strict=True):
-                cost = size[1] * per_kw + add_on
-                back = rebate_fn(size[1], cost, add_on)
-                gross.append(cost)
-                rebates.append(back)
-                nets.append(cost - back)
-            net += nets
-            # Payback pairs cost and savings of the same system size.
-            for cost, o in product(nets, found):
-                paybacks.append((cost / o.savings).quantize(Decimal("0.1"), ROUND_HALF_UP) if o.savings > 0 else None)
-                breaks.append(st.break_even_year(cost, o.savings, degradation, horizon))
-        paths.append(Path(
-            key, Range.of(gross), Range.of(rebates), Range.of(net),
-            Range.of([o.savings for o in outcomes]),
-            _best_worst(paybacks), _best_worst(breaks),
-            Range.of([o.offset for o in outcomes], ONE), Range.of([o.credited for o in outcomes], ONE), conditions))
+        groups = [(cases, [(kw_, kw_ * per_kw + add_on, add_on) for per_kw, add_on in zip(prices, extra, strict=True)])
+                  for (_, kw_), cases in grid.items()]
+        paths.append(_make_path(key, value, rebate_fn, conditions, groups, rule))
 
     every = [c for cases in grid.values() for c in cases]
     factor = rule.dec("carbon_kg_per_kwh")

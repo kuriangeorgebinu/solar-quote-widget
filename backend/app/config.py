@@ -13,6 +13,8 @@ class Settings:
     google_client_secret: str = ""
     inbound_sms_secret: str = ""
     allowed_origins: tuple[str, ...] = ()
+    files_dir: str = "/var/lib/sqw/files"
+    clamd_socket: str = "/run/clamav/clamd.ctl"
 
     @property
     def production(self) -> bool:
@@ -26,4 +28,5 @@ class Settings:
             google_client_id=e.get("GOOGLE_CLIENT_ID", ""), google_client_secret=e.get("GOOGLE_CLIENT_SECRET", ""),
             inbound_sms_secret=e.get("INBOUND_SMS_SECRET", ""),
             allowed_origins=tuple(o.strip() for o in e.get("ALLOWED_ORIGINS", "").split(",") if o.strip()),
+            files_dir=e.get("FILES_DIR", cls.files_dir), clamd_socket=e.get("CLAMD_SOCKET", cls.clamd_socket),
         )

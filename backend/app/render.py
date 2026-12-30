@@ -62,7 +62,7 @@ def _until(best: Any, worst: Any, horizon: int, lang: str) -> str:
     return f"{low} {t['years']}" if low == high else f"{low} {t['to']} {high} {t['years']}"
 
 
-def _path(p: Path, lang: str, horizon: int) -> dict[str, Any]:
+def path_card(p: Path, lang: str, horizon: int) -> dict[str, Any]:
     t = T[lang]
     rows = [("cost", _span(p.gross_cost, lang, "100", "$"))]
     if p.rebate.high > 0:
@@ -96,4 +96,4 @@ def card(e: Estimate, lang: str = "en", horizon: int = 25) -> dict[str, Any]:
     return out | {
         "message": t["roof"] if e.limited_by_roof else None,
         "rows": [{"key": k, "label": t[k], "text": v} for k, v in rows],
-        "paths": [_path(p, lang, horizon) for p in e.paths], "notes": list(e.notes)}
+        "paths": [path_card(p, lang, horizon) for p in e.paths], "notes": list(e.notes)}
