@@ -1,0 +1,23 @@
+name: upload
+on:
+  push:
+    paths: ["upload/**", "tests/upload/**", ".github/workflows/upload.yml"]
+  pull_request:
+    paths: ["upload/**", "tests/upload/**", ".github/workflows/upload.yml"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r tests/upload/requirements.txt
+      - name: Suite on the committed packs
+        run: pytest tests/upload/ -q -rxX
+      - name: Suite again on freshly generated packs
+        run: |
+          python tests/upload/generate_golden.py
+          pytest tests/upload/ -q -rxX
