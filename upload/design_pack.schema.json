@@ -79,7 +79,7 @@
   "$id": "https://solar-quote-widget.local/schemas/design_pack.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Design Pack schema v1.1.1 — COMMERCIAL ONLY (Dec 30, 2026). The canonical contract between document extraction and pricing for the upload-to-quote agent. The LLM extracts and proposes; the deterministic rules engine prices; the agent never writes money. Every value carries its source and confidence. Anything the extractor cannot find is listed in `missing` — never guessed, never defaulted. Buyer: SMALL COMMERCIAL installer (50-250 kWp) who receives a PVsyst report and plan set from an outside designer and rebuilds the price in a spreadsheet. Residential packs are refused at intake and no residential rebate path ever appears in a commercial quote. Owner: Chip (implementation). Extraction owner: Claude (backend).",
+  "description": "Design Pack schema v1.1.2 — COMMERCIAL ONLY (Dec 30, 2026). The canonical contract between document extraction and pricing for the upload-to-quote agent. The LLM extracts and proposes; the deterministic rules engine prices; the agent never writes money. Every value carries its source and confidence. Anything the extractor cannot find is listed in `missing` — never guessed, never defaulted. Buyer: SMALL COMMERCIAL installer (50-250 kWp) who receives a PVsyst report and plan set from an outside designer and rebuilds the price in a spreadsheet. Residential packs are refused at intake and no residential rebate path ever appears in a commercial quote. Owner: Chip (implementation). Extraction owner: Claude (backend).",
   "properties": {
     "extraction_version": {
       "description": "Extractor build that produced this pack, e.g. 'extraction-0.3.0'. Every estimate stores it.",
@@ -218,6 +218,10 @@
           },
           "message": {
             "type": "string"
+          },
+          "source": {
+            "$ref": "#/$defs/source",
+            "description": "Optional. The document line that raised the flag. Omitted for rate_card_overlap, stale_rate_card and cost_ceiling, which come from settings, not a document."
           }
         },
         "required": [

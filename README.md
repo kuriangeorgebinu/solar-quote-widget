@@ -38,7 +38,7 @@ Frontend deploys on **AWS Lightsail, ca-central-1 (Montreal)** where available. 
 
 ## Repo layout (planned)
 
-- `docs/` — [backend design](docs/backend-design.md) and [backend plan](docs/backend-plan.md) for upload-to-quote, small commercial target, built to [API contract v2.0.4](docs/upload-to-quote-api.md).
+- `docs/` — [backend design](docs/backend-design.md) and [backend plan](docs/backend-plan.md) for upload-to-quote, small commercial target, built to [API contract v2.0.5](docs/upload-to-quote-api.md).
 - `backend/` — rules engine, API, agent tools, booking, messaging, CRM export. [How to run it, the provincial rules and the guardrails](backend/README.md).
 - `deploy/lightsail/` — [deployment files and the proposed size and cost](deploy/lightsail/README.md). Nothing is launched.
 - `prototype/` — Week 1 clickable prototype (done).

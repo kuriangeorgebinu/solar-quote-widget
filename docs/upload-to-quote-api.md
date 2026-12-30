@@ -1,7 +1,9 @@
 # Upload-to-Quote — Integration Contract (API + data)
 
 Owner: Chip (implementation / integration). Backend owner: Claude. Frontend owner: GPT.
-Status: **v2.0.4 reconciled, Dec 30, 2026. THE single contract.** (v2.0.4: the decisions in
+Status: **v2.0.5 reconciled, Dec 30, 2026. THE single contract.** (v2.0.5: the decisions in
+`docs/chip-battery-followups.md` — removing the last battery row removes the battery from
+the price, and flags carry their source, with schema v1.1.2. v2.0.4: the decisions in
 `docs/chip-followup-decisions.md` — `PATCH .../items` can remove a line item, and a battery
 with no nameplate capacity needs review and refuses approval. v2.0.3: approval is
 refused while any line item is unpriced. v2.0.2: the amendments
@@ -19,7 +21,7 @@ contract you already built against. Nothing else is a contract.
 Buyer (Dec 30, 2026, Kurian): SMALL COMMERCIAL installer, 50–250 kWp, Alberta +
 Ontario first. The upload-to-quote agent is the lead product; the widget is the
 supporting residential front end. The canonical Design Pack schema is
-`upload/design_pack.schema.json` v1.1.1 (commercial). The reference implementation
+`upload/design_pack.schema.json` v1.1.2 (commercial). The reference implementation
 (test-only oracle) is `tests/upload/reference_extraction.py`; conformance tests
 re-run the same suite against Claude's production extractor when
 `SOLAR_EXTRACTION_IMPL=claude`.
@@ -116,6 +118,14 @@ widget key. Upload routes use the installer admin key; a widget key is refused.
 - Running extraction again restores a removed row, because line items are read from the
   documents each time.
 - Quantity 0 is not a way to remove an item.
+- **Battery rows** (description starts with "Battery"): when the last one is removed, the
+  server clears `battery_kwh` and `battery_make_model`, wherever they were read from,
+  closes `battery_capacity_missing` if open, and re-prices without the battery. While
+  another battery row remains, the price is unchanged; correct it with
+  `PATCH .../fields/battery_kwh`. Removing any other row never changes a field.
+- The audit entry records who removed the row, and each cleared value with its source.
+- After removal, the battery comes back by running extraction again or by setting
+  `battery_kwh` with `PATCH .../fields/battery_kwh`.
 
 ### Job queue
 
@@ -128,10 +138,11 @@ under 2 s. Job states: `queued / running / done / failed` with the failure reaso
 
 ### Design Pack (canonical, server side)
 
-`upload/design_pack.schema.json` v1.1.1 (commercial). The `design_pack` object in the
+`upload/design_pack.schema.json` v1.1.2 (commercial). The `design_pack` object in the
 GET job response conforms to it verbatim: every value carries `source` (file, page,
 crop) and `confidence`; anything the extractor cannot find is in `missing`, never
-guessed. `job_type` is `"commercial"`.
+guessed. `job_type` is `"commercial"`. A flag raised from a document carries the same
+`source` shape; `rate_card_overlap`, `stale_rate_card` and `cost_ceiling` have none.
 
 ### Display fields (what the review UI renders)
 
@@ -246,7 +257,7 @@ unless the installer edits a line item — the edit is recorded.
    with its source (file, page, snippet of the "Stored energy" line), and the battery as
    an unpriced worksheet line (make/model when known, capacity and price blank) with a
    prompt to enter the nameplate kWh or remove the row. The draft is still shown, priced
-   without the battery.
+   without the battery. Removing the battery row removes the battery from the price.
 3. **Rate card + branding** — versioned, dated rate cards with provincial taxes;
    logo/colours/terms/validity with live preview. Commercial defaults from §5.
 4. **Client quotation document** — branded PDF + matching web view, generated from
