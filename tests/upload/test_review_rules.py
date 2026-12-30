@@ -1,7 +1,8 @@
 """Review and approval rules that the golden packs don't reach.
 
-Contract v2.0.5 sections 2, 3 and 5, docs/chip-schema-conflicts.md sections 5.3 #1, #3 and #5,
-docs/chip-followup-decisions.md and docs/chip-battery-followups.md. There is no API code yet, so
+Contract v2.0.6 sections 2, 3 and 5, docs/chip-schema-conflicts.md sections 5.3 #1, #3 and #5,
+docs/chip-followup-decisions.md, docs/chip-battery-followups.md and docs/chip-multi-battery.md
+(which replaces what the earlier one said about removing one of two battery rows). There is no API code yet, so
 corrections and removals are tested on the oracle's own edit functions.
 """
 import copy
@@ -324,17 +325,6 @@ def test_removing_the_battery_row_removes_it_from_the_price(golden_packs, schema
     assert audit["cleared"] == {k: original["fields"][k] for k in ("battery_kwh", "battery_make_model")}, "values with their sources"
 
 
-def test_removing_one_of_two_battery_rows_leaves_the_price(tmp_path, schema):
-    pack, before = _toronto_list(tmp_path, [("Battery", "Model A 10 kWh", 1, 13000.00), ("Battery", "Model B 10 kWh", 1, 13000.00)])
-    kwh = pack["fields"]["battery_kwh"]
-    audit = remove_item(pack, "Battery - Model A 10 kWh", "A. Installer")
-    after = _rebuilt(pack, schema)
-    assert pack["fields"]["battery_kwh"] == kwh and audit["cleared"] == {}
-    assert (after["battery_cad"], after["total_cad"]) == (before["battery_cad"], before["total_cad"])
-    remove_item(pack, "Battery - Model B 10 kWh", "A. Installer")
-    _assert_no_battery(pack, _rebuilt(pack, schema))
-
-
 def test_removing_the_battery_closes_the_capacity_flag(tmp_path, schema):
     pack, _ = _toronto(tmp_path, ["Battery:", *MAKE, *STORED])
     remove_item(pack, "Battery", "A. Installer")
@@ -375,3 +365,223 @@ def test_removing_an_unknown_row_is_refused(golden_packs):
     for row in ("Battery", "Crane"):
         with pytest.raises(EditRefused, match="no such line item"):
             remove_item(pack, row, "A. Installer")
+
+
+# ---------------------------------------------------------------- several batteries (docs/chip-multi-battery.md)
+# Calgary: 120 kWp = $240,000, plus $1,300 per kWh of battery, plus 5% tax. Numbers in brackets are
+# the document's test expectations.
+PW = "Tesla Powerwall 3"
+
+
+def _calgary(folder, rows, bank=None, blank=()):
+    """Calgary with the given (model text, quantity, unit price) battery rows, and a PVsyst report
+    with the given Battery block. `blank` lists the battery rows whose quantity is left empty."""
+    job = {**CALGARY, "bom": CALGARY["bom"] + [("Battery", *row) for row in rows]}
+    if rows:
+        _excel(folder / "calculation.xlsx", job, "A")
+        book = load_workbook(folder / "calculation.xlsx")
+        cells = [r for r in book.active.iter_rows() if r[0].value == "Battery"]
+        for n in blank:
+            cells[n][2].value = None
+        book.save(folder / "calculation.xlsx")
+    if bank is not None:
+        _pvsyst_pdf(folder / "pvsyst-report.pdf", CALGARY, "8.0", battery=["Battery:", *bank])
+    return process_pack(folder, CALGARY["address"], rate_card=RATE_CARD)
+
+
+def _bank(kwh):
+    return ["Manufacturer Tesla", "Model Powerwall 3", f"Nominal capacity {kwh} kWh"]
+
+
+def _total(kwh):
+    return pytest.approx((240000 + 1300 * kwh) * 1.05)
+
+
+def _priced(pack, draft, kwh):
+    assert pack["flags"] == [] and pack["missing"] == [] and pack["status"] == "ready"
+    got = pack["fields"]["battery_kwh"]["value"]
+    assert got == kwh and type(got) is type(kwh)
+    assert draft["battery_kwh"] == kwh and draft["battery_cad"] == pytest.approx(1300 * kwh)
+    assert draft["total_cad"] == _total(kwh)
+
+
+@pytest.mark.parametrize("name", ["battery_one_row_of_two", "battery_two_rows", "battery_two_rows_and_pvsyst"])
+def test_golden_multi_battery_packs_price_every_battery(golden_packs, name):  # (1) (2) (3) (6)
+    pack, draft, _ = golden_packs[name]
+    _priced(pack, draft, 20)
+    assert draft["battery_cad"] == 26000.00 and draft["total_cad"] == 279300.00
+    assert "batteries" not in pack["fields"] and draft["notes"] == []
+
+
+@pytest.mark.parametrize("rows, kwh", [
+    ([(f"{PW} 20 kWh", 2, 26000.0)], 40),
+    ([(f"{PW} 10 kWh", 1, 13000.0), (f"{PW} 13.5 kWh", 1, 17550.0)], 23.5),
+    ([(f"{PW} 13.5 kWh", 2, 17550.0)], 27),
+    ([(f"{PW} 13.55 kWh", 3, 17615.0)], 40.65),
+    ([(f"{PW} 10 kWh", 1, 13000.0), (f"{PW} 10 kWh", 2, 13000.0), (f"{PW} 5 kWh", 1, 6500.0)], 35)])
+def test_battery_rows_add_up(tmp_path, rows, kwh):
+    _priced(*_calgary(tmp_path, rows), kwh)
+
+
+def test_pvsyst_figure_alone_is_the_whole_bank(tmp_path):  # (8)
+    _priced(*_calgary(tmp_path, [], bank=[*_bank(13.5), "Nb. of units 2"]), 13.5)
+
+
+@pytest.mark.parametrize("bank, ok", [(27, True), (27.01, True), (26.99, True), (27.02, False), (26.98, False), (13.5, False)])
+def test_pvsyst_and_parts_list_must_agree(tmp_path, schema, bank, ok):
+    pack, draft = _calgary(tmp_path, [(f"{PW} 13.5 kWh", 2, 17550.0)], bank=_bank(bank))
+    validate(instance=pack, schema=schema)
+    assert pack["fields"]["battery_kwh"]["value"] == bank, "the PVsyst figure is the design authority"
+    assert (pack["status"], draft is not None) == (("ready", True) if ok else ("blocked", False))
+    assert [(f["code"], f["fields"]) for f in pack["flags"]] == ([] if ok else [("count_mismatch", ["battery_kwh"])])
+
+
+def test_golden_battery_mismatch_is_blocked(golden_packs):  # (7)
+    pack, draft, _ = golden_packs["red_battery_total_mismatch"]
+    assert [(f["code"], f["fields"]) for f in pack["flags"]] == [("count_mismatch", ["battery_kwh"])]
+    assert "20" in pack["flags"][0]["message"] and "25" in pack["flags"][0]["message"]
+    assert pack["status"] == "blocked" and draft is None
+
+
+@pytest.mark.parametrize("second, status", [("Nominal capacity 20 kWh", "ready"), ("Nominal capacity 10 kWh", "blocked")])
+def test_battery_sections_describe_one_bank_and_are_never_added(tmp_path, second, status):
+    pack, draft = _calgary(tmp_path, [], bank=[*_bank(20), "Battery:", second])
+    assert pack["fields"]["battery_kwh"]["value"] == 20
+    assert pack["status"] == status
+    assert _codes(pack) == (set() if status == "ready" else {"count_mismatch"})
+
+
+def _assert_capacity_unknown(pack, draft, schema, priced_kwh=0):
+    validate(instance=pack, schema=schema)
+    flags = [f for f in pack["flags"] if f["code"] == "battery_capacity_missing"]
+    assert flags and all(f["fields"] == ["battery_kwh"] and f["source"] for f in flags)
+    assert pack["status"] == "needs_review"
+    assert ("battery_kwh" in pack["missing"]) is (priced_kwh == 0)
+    assert draft["battery_cad"] == pytest.approx(1300 * priced_kwh) and draft["total_cad"] == _total(priced_kwh)
+    with pytest.raises(ApprovalBlocked, match="battery capacity missing"):
+        approve(draft, pack, "A. Installer", APPROVAL_CHECKLIST)
+    return flags
+
+
+def test_missing_battery_quantity_is_never_taken_as_one(tmp_path, schema):  # (4)
+    flags = _assert_capacity_unknown(*_calgary(tmp_path, [(f"{PW} 20 kWh", 1, 26000.0)], blank=[0]), schema)
+    assert flags[0]["message"] == (f"Battery row 'Battery - {PW} 20 kWh' has a per-unit capacity but no quantity — total battery "
+                                   "capacity unknown. Enter the quantity or remove the row.")
+    assert flags[0]["source"]["page"].startswith("BOM!A")
+
+
+def test_battery_quantity_of_zero_counts_as_missing(tmp_path, schema):
+    _assert_capacity_unknown(*_calgary(tmp_path, [(f"{PW} 20 kWh", 0, 26000.0)]), schema)
+
+
+def test_missing_kwh_on_a_battery_row_needs_review(tmp_path, schema):  # (5)
+    _assert_capacity_unknown(*_calgary(tmp_path, [(PW, 2, 26000.0)]), schema)
+
+
+@pytest.mark.parametrize("other, blank", [((f"{PW} 10 kWh", 1, 13000.0), [1]), ((PW, 1, 13000.0), [])], ids=["no quantity", "no kWh"])
+def test_a_partial_battery_total_is_never_priced(tmp_path, schema, other, blank):
+    _assert_capacity_unknown(*_calgary(tmp_path, [(f"{PW} 10 kWh", 2, 13000.0), other], blank=blank), schema)
+
+
+def test_missing_quantity_is_flagged_even_when_pvsyst_gives_the_total(tmp_path, schema):
+    _assert_capacity_unknown(*_calgary(tmp_path, [(f"{PW} 10 kWh", 1, 13000.0)], bank=_bank(20), blank=[0]), schema, priced_kwh=20)
+
+
+def test_rows_with_no_kwh_do_not_conflict_with_pvsyst(tmp_path):
+    _priced(*_calgary(tmp_path, [(PW, 2, 13000.0)], bank=_bank(20)), 20)
+
+
+def test_one_row_with_no_kwh_beside_a_complete_row_is_flagged_with_pvsyst(tmp_path, schema):
+    rows = [(f"{PW} 10 kWh", 1, 13000.0), (PW, 1, 13000.0)]
+    _assert_capacity_unknown(*_calgary(tmp_path, rows, bank=_bank(20)), schema, priced_kwh=20)
+
+
+def test_removing_one_of_two_battery_rows_subtracts_it(golden_packs, schema):  # (9)
+    pack = copy.deepcopy(golden_packs["battery_two_rows"][0])
+    old, row = pack["fields"]["battery_kwh"], copy.deepcopy(pack["line_items"][-2])
+    audit = remove_item(pack, f"Battery - {PW} 10 kWh", "A. Installer")
+    _priced(pack, _rebuilt(pack, schema), 10)
+    assert audit["by"] == "A. Installer" and audit["row"] == row and audit["contribution_kwh"] == 10
+    assert audit["battery_kwh"] == {"old": 20, "new": 10} and audit["cleared"]["battery_kwh"] == old
+    audit = remove_item(pack, f"Battery - {PW} 10 kWh", "A. Installer")
+    draft = _rebuilt(pack, schema)
+    assert audit["battery_kwh"] == {"old": 10, "new": None}
+    assert not {"battery_kwh", "battery_make_model"} & set(pack["fields"])
+    assert pack["status"] == "ready" and draft["total_cad"] == _total(0)
+
+
+def test_removing_a_row_that_pvsyst_still_counts_blocks_until_corrected(golden_packs, schema):  # (10)
+    pack = copy.deepcopy(golden_packs["battery_two_rows_and_pvsyst"][0])
+    remove_item(pack, f"Battery - {PW} 10 kWh", "A. Installer")
+    assert [(f["code"], f["fields"]) for f in pack["flags"]] == [("count_mismatch", ["battery_kwh"])]
+    assert pack["status"] == "blocked" and _rebuilt(pack, schema) is None
+    correct_field(pack, "battery_kwh", 10)
+    _priced(pack, _rebuilt(pack, schema), 10)
+    again, _ = process_pack(GOLDEN / "battery_two_rows_and_pvsyst", CALGARY["address"], rate_card=RATE_CARD)
+    assert again["fields"]["battery_kwh"]["value"] == 20 and again["status"] == "ready"
+
+
+def test_removing_the_last_row_overrules_pvsyst(golden_packs, schema):  # (11), with a PVsyst figure
+    pack = copy.deepcopy(golden_packs["battery_two_rows_and_pvsyst"][0])
+    for _ in range(2):
+        remove_item(pack, f"Battery - {PW} 10 kWh", "A. Installer")
+    draft = _rebuilt(pack, schema)
+    assert pack["flags"] == [] and pack["status"] == "ready" and "battery_kwh" not in pack["fields"]
+    assert draft["battery_cad"] == 0 and draft["total_cad"] == _total(0)
+
+
+def test_removing_the_incomplete_row_leaves_the_complete_one(tmp_path, schema):
+    pack, _ = _calgary(tmp_path, [(f"{PW} 10 kWh", 2, 13000.0), ("BYD HVM 5 kWh", 1, 6500.0)], blank=[1])
+    remove_item(pack, "Battery - BYD HVM 5 kWh", "A. Installer")
+    _priced(pack, _rebuilt(pack, schema), 20)
+    assert "batteries" not in pack["fields"]
+
+
+def test_removing_a_row_never_undoes_a_hand_entered_total_silently(tmp_path, schema):
+    """The rows say 20 kWh, a person said 27. After a removal the rows' sum can't be trusted either."""
+    pack, _ = _calgary(tmp_path, [(f"{PW} 10 kWh", 1, 13000.0), (f"{PW} 10 kWh", 1, 13000.0)])
+    correct_field(pack, "battery_kwh", 27)
+    remove_item(pack, f"Battery - {PW} 10 kWh", "A. Installer")
+    _assert_capacity_unknown(pack, _rebuilt(pack, schema), schema)
+
+
+def test_removing_a_row_does_not_settle_a_disagreement_inside_the_report(tmp_path, schema):
+    pack, _ = _calgary(tmp_path, [(f"{PW} 10 kWh", 1, 13000.0), (f"{PW} 10 kWh", 1, 13000.0)],
+                       bank=[*_bank(10), "Battery:", "Nominal capacity 20 kWh"])
+    remove_item(pack, f"Battery - {PW} 10 kWh", "A. Installer")
+    assert pack["status"] == "blocked" and _codes(pack) == {"count_mismatch"}
+
+
+def test_two_battery_models_are_listed_with_their_sources(golden_packs, schema):  # (12)
+    pack, draft, truth = golden_packs["battery_two_models"]
+    _priced(pack, draft, 20)
+    listed = pack["fields"]["batteries"]["value"]
+    assert [{k: v for k, v in b.items() if k != "source"} for b in listed] == truth["expected_fields"]["batteries"]
+    assert all(b["source"]["file"] == "calculation.xlsx" and b["make_model"] in b["source"]["snippet"] for b in listed)
+    assert pack["fields"]["battery_make_model"]["value"] == PW
+    assert draft["notes"] == ["mixed battery models — see worksheet"]
+    pack = copy.deepcopy(pack)
+    remove_item(pack, f"Battery - {PW} 10 kWh", "A. Installer")
+    _priced(pack, _rebuilt(pack, schema), 10)
+    assert "batteries" not in pack["fields"] and pack["fields"]["battery_make_model"]["value"] == "BYD HVM"
+
+
+@pytest.mark.parametrize("model, status", [("BYD HVM", "blocked"), (PW, "ready")])
+def test_pvsyst_and_parts_list_must_name_the_same_battery(tmp_path, model, status):
+    pack, _ = _calgary(tmp_path, [(f"{model} 20 kWh", 1, 26000.0)], bank=_bank(20))
+    assert pack["fields"]["battery_make_model"]["value"] == PW and pack["status"] == status
+    assert [f["fields"] for f in pack["flags"]] == ([] if status == "ready" else [["battery_make_model"]])
+
+
+@pytest.mark.parametrize("name", ["excel_layout_b_toronto", "pvsyst_v7_toronto_battery"])
+def test_toronto_is_unchanged(golden_packs, name):  # (13)
+    pack, draft, _ = golden_packs[name]
+    assert pack["fields"]["battery_kwh"]["value"] == 20 and "batteries" not in pack["fields"]
+    assert draft["battery_cad"] == 26000.00 and draft["total_cad"] == 481380.00
+
+
+def test_every_golden_pack_fits_the_published_schema(golden_packs, schema):  # (14)
+    assert "v1.1.3" in schema["description"] and len(golden_packs) == 16
+    for pack, _, _ in golden_packs.values():
+        validate(instance=pack, schema=schema)
+    assert [n for n, (p, _, _) in golden_packs.items() if "batteries" in p["fields"]] == ["battery_two_models"]

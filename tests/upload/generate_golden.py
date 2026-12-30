@@ -382,7 +382,41 @@ def main():
     _ground_truth(p, CALGARY, _pvsyst_fields(CALGARY), 252000.00, "ready",
                   ["marketing_price_ignored"])
 
-    print(f"Golden set written to {GOLDEN} (11 packs)")
+    # 12-16. Several batteries (docs/chip-multi-battery.md). Calgary plus 20 kWh of storage:
+    # $240,000 + 20 x $1,300 = $266,000 + AB tax 5% $13,300 = $279,300.
+    def stored(*rows, model="Tesla Powerwall 3"):
+        return {**CALGARY, "battery_kwh": 20, "battery_model": model,
+                "bom": CALGARY["bom"] + [("Battery", text, q, price) for text, q, price in rows]}
+
+    one_row = stored(("Tesla Powerwall 3 10 kWh", 2, 13000.00))
+    two_rows = stored(("Tesla Powerwall 3 10 kWh", 1, 13000.00), ("Tesla Powerwall 3 10 kWh", 1, 13000.00))
+    for name, job in (("battery_one_row_of_two", one_row), ("battery_two_rows", two_rows)):
+        p = GOLDEN / name; p.mkdir()
+        _excel(p / "calculation.xlsx", job, "A")
+        _ground_truth(p, job, _excel_fields(job, battery=True), 279300.00, "ready", [], line_items=_bom_items(job))
+
+    p = GOLDEN / "battery_two_rows_and_pvsyst"; p.mkdir()
+    _excel(p / "calculation.xlsx", two_rows, "A")
+    _pvsyst_pdf(p / "pvsyst-report.pdf", two_rows, "8.0")
+    _ground_truth(p, two_rows, _pvsyst_fields(two_rows, battery=True), 279300.00, "ready", [], line_items=_bom_items(two_rows))
+
+    mixed = stored(("Tesla Powerwall 3 10 kWh", 1, 13000.00), ("BYD HVM 5 kWh", 2, 6500.00))
+    p = GOLDEN / "battery_two_models"; p.mkdir()
+    _excel(p / "calculation.xlsx", mixed, "B")
+    f = _excel_fields(mixed, battery=True)  # the sources in `batteries` are checked in test_review_rules.py
+    f["batteries"] = [{"make_model": "Tesla Powerwall 3", "kwh_each": 10, "quantity": 1},
+                      {"make_model": "BYD HVM", "kwh_each": 5, "quantity": 2}]
+    _ground_truth(p, mixed, f, 279300.00, "ready", [], line_items=_bom_items(mixed))
+
+    # Red team: the report says 20 kWh, the parts list adds up to 25 kWh. Must block.
+    wrong = stored(("Tesla Powerwall 3 10 kWh", 1, 13000.00), ("Tesla Powerwall 3 15 kWh", 1, 19500.00))
+    p = GOLDEN / "red_battery_total_mismatch"; p.mkdir()
+    _excel(p / "calculation.xlsx", wrong, "A")
+    _pvsyst_pdf(p / "pvsyst-report.pdf", wrong, "8.0")
+    _ground_truth(p, wrong, _pvsyst_fields(wrong, battery=True), 279300.00, "blocked", ["count_mismatch"],
+                  line_items=_bom_items(wrong))
+
+    print(f"Golden set written to {GOLDEN} (16 packs)")
 
     # Two-column PVsyst report, Calgary. Tilt, azimuth and P50 are left out so the pack tests layout only.
     if LAYOUTS.exists():

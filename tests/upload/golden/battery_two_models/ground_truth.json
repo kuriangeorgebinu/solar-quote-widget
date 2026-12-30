@@ -1,0 +1,85 @@
+{
+  "job_address": "120 Industrial Way, Calgary, AB",
+  "city": "Calgary",
+  "province": "Alberta",
+  "expected_fields": {
+    "system_kwp": 120.0,
+    "module_count": 240,
+    "module_make_model": "Canadian Solar CS6.2-500",
+    "module_watts_each": 500,
+    "inverter_make_model": "Fronius Symo 20.0-3-M",
+    "inverter_kw_ac": 20.0,
+    "annual_yield_kwh": 145000,
+    "site_address": "120 Industrial Way, Calgary, AB",
+    "province": "Alberta",
+    "city": "Calgary",
+    "battery_kwh": 20,
+    "battery_make_model": "Tesla Powerwall 3",
+    "batteries": [
+      {
+        "make_model": "Tesla Powerwall 3",
+        "kwh_each": 10,
+        "quantity": 1
+      },
+      {
+        "make_model": "BYD HVM",
+        "kwh_each": 5,
+        "quantity": 2
+      }
+    ]
+  },
+  "expected_total_cad": 279300.0,
+  "expected_status": "ready",
+  "expected_flags": [],
+  "expected_missing": [],
+  "expected_line_items": [
+    {
+      "description": "Modules - Canadian Solar CS6.2-500 500W",
+      "quantity": 240,
+      "unit_price_cad": 550.0,
+      "extended_cad": 132000.0
+    },
+    {
+      "description": "Inverter - Fronius Symo 20.0-3-M",
+      "quantity": 3,
+      "unit_price_cad": 8000.0,
+      "extended_cad": 24000.0
+    },
+    {
+      "description": "Racking - IronRidge XR100 rail kit",
+      "quantity": 1,
+      "unit_price_cad": 28000.0,
+      "extended_cad": 28000.0
+    },
+    {
+      "description": "BOS - Wiring, disconnects, breakers",
+      "quantity": 1,
+      "unit_price_cad": 12000.0,
+      "extended_cad": 12000.0
+    },
+    {
+      "description": "Labour - Install labour",
+      "quantity": 1,
+      "unit_price_cad": 32000.0,
+      "extended_cad": 32000.0
+    },
+    {
+      "description": "Permits - City permit + inspection",
+      "quantity": 1,
+      "unit_price_cad": 12000.0,
+      "extended_cad": 12000.0
+    },
+    {
+      "description": "Battery - Tesla Powerwall 3 10 kWh",
+      "quantity": 1,
+      "unit_price_cad": 13000.0,
+      "extended_cad": 13000.0
+    },
+    {
+      "description": "Battery - BYD HVM 5 kWh",
+      "quantity": 2,
+      "unit_price_cad": 6500.0,
+      "extended_cad": 13000.0
+    }
+  ]
+}

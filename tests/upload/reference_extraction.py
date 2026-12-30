@@ -30,6 +30,9 @@ Decisions applied here (docs/chip-schema-conflicts.md, Dec 30, 2026):
   battery unless it only says there is none. Flags raised from a document carry its
   source. Removing the last battery row removes the battery from the price
   (docs/chip-battery-followups.md).
+- battery_kwh is the sum of quantity x kWh over the parts-list battery rows. A
+  PVsyst figure is the whole bank and must agree with that sum. Nothing is
+  guessed for a row with no quantity or no kWh (docs/chip-multi-battery.md).
 - The pack carries job_type "commercial" and rule_version = the contract
   version that priced it.
 
@@ -56,8 +59,8 @@ from pathlib import Path
 import pdfplumber
 from openpyxl import load_workbook
 
-EXTRACTION_VERSION = "reference-0.2.1"
-CONTRACT_VERSION = "2.0.5"  # the API contract version that prices commercial packs
+EXTRACTION_VERSION = "reference-0.2.2"
+CONTRACT_VERSION = "2.0.6"  # the API contract version that prices commercial packs
 AS_OF = "2026-12-30"  # the oracle's fixed "today", so the review_by check is deterministic
 
 # Default rate card: contract section 5. review_by is 90 days after effective_from.
@@ -234,10 +237,10 @@ def extract_pvsyst(path):
     Unit Nom. Power appear in both the PV module and Inverter blocks, so those
     are read section-scoped. Battery is the block's nameplate capacity —
     "Stored energy" (usable energy) is never read as battery_kwh.
-    Returns (fields, battery_source): the source of the line that shows there is a
-    battery, or None when the report has none."""
+    Returns (fields, banks, battery_source): every bank capacity printed, and the
+    source of the line that shows there is a battery, or None when there is none."""
     name = Path(path).name
-    out, evidence = {}, None
+    out, banks, evidence = {}, [], None
     with pdfplumber.open(str(path)) as pdf:
         for i, page in enumerate(pdf.pages, start=1):
             text = page.extract_text() or ""
@@ -315,14 +318,13 @@ def extract_pvsyst(path):
                 evidence = (found[0], _src(name, i, found[1]))
             # Nameplate capacity only. "Stored energy" is usable energy and
             # must never be read as battery_kwh.
-            m = _first_line(r"(?:Nominal capacity|Capacity)\s*:?\s*([\d,]+(?:\.\d+)?)\s*kWh", battery)
-            if m:
-                out["battery_kwh"] = _valued(_kwh(m.group(1)), _src(name, i, m.group(0)), "high")
+            for m in re.finditer(r"(?:Nominal capacity|Capacity)\s*:?\s*([\d,]+(?:\.\d+)?)\s*kWh", battery):
+                banks.append(_valued(_kwh(m.group(1)), _src(name, i, m.group(0)), "high"))
 
             m = re.search(r"Project:\s*(.+)", text)
             if m:
                 out["site_address"] = _valued(m.group(1).strip(), _src(name, i, m.group(0)), "high")
-    return out, evidence and evidence[1]
+    return out, banks, evidence and evidence[1]
 
 
 def extract_excel(path):
@@ -394,12 +396,7 @@ def extract_excel(path):
                       "unit_price_cad": float(price),
                       "extended_cad": round(float(ext if ext is not None else qty * price), 2),
                       "source": row_src, "confidence": "high"})
-    # Battery comes from the BOM row when present.
-    for it in items:
-        m = re.match(r"Battery - (.+?) ([\d,]+(?:\.\d+)?) kWh", it["description"])
-        if m:
-            out["battery_make_model"] = _valued(m.group(1), it["source"], "high")
-            out["battery_kwh"] = _valued(_kwh(m.group(2)), it["source"], "high")
+    # Battery rows are not read here: they add up across the whole pack (_settle_battery).
     # Module watts + inverter kW come from the BOM rows, not the title block.
     for it in items:
         m = re.match(r"Modules - (.+?) (\d+)W", it["description"])
@@ -476,6 +473,93 @@ def _merge(fields, new, flags):
                           "fields": [key]})
 
 
+BATTERY_FIELDS = ("battery_kwh", "battery_make_model", "batteries")
+HUMAN = "human correction"
+
+
+def _is_battery(item):
+    return item["description"].startswith("Battery")
+
+
+def _battery_row(item):
+    """(make_model, kwh_each, quantity) of a battery row. None for anything not stated.
+    A quantity of 0 is ambiguous, so it counts as not stated."""
+    m = re.search(r"([\d,]*\d(?:\.\d+)?)\s*kWh", item["description"])
+    each = _kwh(m.group(1)) if m else None
+    name = re.match(r"Battery - (.+?) [\d,]+(?:\.\d+)?\s*kWh", item["description"])
+    quantity = item["quantity"]
+    return name and name.group(1), each or None, quantity if quantity and quantity > 0 else None
+
+
+def _rows_total(rows):
+    """Sum of quantity x kWh, or None when any row does not state both."""
+    parts = [_battery_row(r)[1:] for r in rows]
+    if not parts or any(each is None or quantity is None for each, quantity in parts):
+        return None
+    total = round(sum(each * quantity for each, quantity in parts), 4)
+    return int(total) if float(total).is_integer() else total
+
+
+def _agree(a, b):
+    return abs(a - b) <= 0.01 + 1e-9
+
+
+def _in_parts_list(source):
+    """True when a source is a spreadsheet cell, such as "BOM!A7"."""
+    return isinstance(source["page"], str) and "!" in source["page"]
+
+
+def _rows_source(rows):
+    """One source for a figure added up from several rows of the same file."""
+    first = rows[0]["source"]
+    same = [r["source"] for r in rows if r["source"]["file"] == first["file"]]
+    return _src(first["file"], ", ".join(s["page"] for s in same), " + ".join(s["snippet"] for s in same))
+
+
+def _settle_battery(fields, missing, flags, rows, bank, model, evidence):
+    """Work out the battery fields and flags from the parts-list rows, the PVsyst bank
+    figure and make/model, and the line that shows there is a battery
+    (docs/chip-multi-battery.md sections 1 and 3)."""
+    total = _rows_total(rows)
+    no_kwh = [r for r in rows if _battery_row(r)[1] is None]
+    for r in rows:
+        _, each, quantity = _battery_row(r)
+        if each is not None and quantity is None:
+            flags.append(_flag("battery_capacity_missing",
+                               f"Battery row '{r['description']}' has a per-unit capacity but no quantity — total "
+                               "battery capacity unknown. Enter the quantity or remove the row.",
+                               ["battery_kwh"], r["source"]))
+    # With a PVsyst figure and no kWh on any row, nothing conflicts and nothing is unknown.
+    if (no_kwh and (bank is None or len(no_kwh) < len(rows))) or (not rows and bank is None and evidence):
+        flags.append(_flag("battery_capacity_missing", BATTERY_CAPACITY_MISSING, ["battery_kwh"],
+                           evidence or no_kwh[0]["source"]))
+    if bank is not None:
+        fields["battery_kwh"] = bank
+        if total is not None and not _agree(bank["value"], total):
+            flags.append(_flag("count_mismatch",
+                               f"battery_kwh: {bank['value']} ({bank['source']['file']}) vs {total} "
+                               f"({rows[0]['source']['file']}, sum of quantity x kWh)",
+                               ["battery_kwh"], _rows_source(rows)))
+    elif total is not None:
+        fields["battery_kwh"] = _valued(total, _rows_source(rows), "high")
+    elif rows or evidence:
+        missing.append("battery_kwh")
+    named = [(r, *_battery_row(r)) for r in rows if _battery_row(r)[0]]
+    names = list(dict.fromkeys(n[1] for n in named))
+    if model is not None:
+        fields["battery_make_model"] = model
+        if names and model["value"] not in names:
+            flags.append(_flag("count_mismatch",
+                               f"battery_make_model: {model['value']} ({model['source']['file']}) vs "
+                               f"{', '.join(names)} ({named[0][0]['source']['file']})",
+                               ["battery_make_model"], named[0][0]["source"]))
+    elif names:
+        fields["battery_make_model"] = _valued(names[0], named[0][0]["source"], "high")
+    if len(names) > 1:
+        fields["batteries"] = _valued([{"make_model": name, "kwh_each": each, "quantity": quantity, "source": r["source"]}
+                                       for r, name, each, quantity in named], _rows_source([n[0] for n in named]), "high")
+
+
 def _status(flags, missing):
     """Pack status from its flags and missing fields. Only a missing REQUIRED
     field blocks; an unknown battery capacity needs review instead."""
@@ -492,19 +576,35 @@ def _status(flags, missing):
 def correct_field(pack, field, value):
     """What PATCH /fields/{field} does to a pack: a person fills or corrects one
     value, the flag that value resolves clears, and the status is worked out
-    again. Only the battery flag is recomputed here."""
-    pack["fields"][field] = _valued(value, _src("human correction", "-"), "high")
+    again. Only battery_kwh flags are recomputed here: a person's figure settles both a
+    missing capacity and a disagreement about it."""
+    pack["fields"][field] = _valued(value, _src(HUMAN, "-"), "high")
     pack["missing"] = [f for f in pack["missing"] if f != field]
     if field == "battery_kwh":
-        pack["flags"] = [f for f in pack["flags"] if f["code"] != "battery_capacity_missing"]
+        pack["flags"] = [f for f in pack["flags"] if f["fields"] != ["battery_kwh"]]
     pack["status"] = _status(pack["flags"], pack["missing"])
 
 
-BATTERY_FIELDS = ("battery_kwh", "battery_make_model")
-
-
-def _is_battery(item):
-    return item["description"].startswith("Battery")
+def _settle_after_removal(pack, before, left, old, about_battery):
+    """Battery rows remain after one was removed: add them up again and compare with the
+    PVsyst figure, which stays in battery_kwh while the two disagree."""
+    kwh = old.get("battery_kwh")
+    by_hand = kwh is not None and kwh["source"]["file"] == HUMAN
+    pvsyst = {k: v for k, v in old.items() if not _in_parts_list(v["source"])}
+    # A disagreement inside the PVsyst report itself is not settled by removing a row.
+    pack["flags"] += [f for f in about_battery if f["code"] == "count_mismatch" and not _in_parts_list(f["source"])]
+    evidence = next((f["source"] for f in about_battery
+                     if f["code"] == "battery_capacity_missing" and not _in_parts_list(f["source"])), None)
+    _settle_battery(pack["fields"], pack["missing"], pack["flags"], left,
+                    None if by_hand else pvsyst.get("battery_kwh"), pvsyst.get("battery_make_model"), evidence)
+    total = _rows_total(before)
+    if by_hand and "battery_kwh" in pack["fields"] and (total is None or not _agree(kwh["value"], total)):
+        # The rows never supported the figure a person entered, so their sum can't replace it.
+        del pack["fields"]["battery_kwh"]
+        pack["missing"].append("battery_kwh")
+        pack["flags"].append(_flag("battery_capacity_missing",
+                                   f"battery_kwh was entered by hand ({kwh['value']} kWh) and a battery row has since been "
+                                   "removed. Enter the new total.", ["battery_kwh"], left[0]["source"]))
 
 
 def remove_item(pack, description, removed_by):
@@ -518,26 +618,37 @@ def remove_item(pack, description, removed_by):
                and ("battery_kwh" in pack["fields"] or "battery_kwh" in pack["missing"]))
     if row is None and not implied:
         raise EditRefused(f"no such line item: {description}")
-    audit = {"event": "item_removed", "by": removed_by, "item": description, "cleared": {}}
+    audit = {"event": "item_removed", "by": removed_by, "item": description, "row": row, "cleared": {}}
+    battery = description.startswith("Battery")
+    rows = [i for i in pack["line_items"] if _is_battery(i)]
+    old = {k: pack["fields"][k] for k in BATTERY_FIELDS if k in pack["fields"]}
     if row is not None:
         pack["line_items"].remove(row)
         pack["flags"] = [f for f in pack["flags"]
                          if not (f["code"] == "unpriced_line_item" and f["source"] == row["source"])]
-    if description.startswith("Battery") and not any(map(_is_battery, pack["line_items"])):
-        audit["cleared"] = {k: pack["fields"].pop(k) for k in BATTERY_FIELDS if k in pack["fields"]}
+    if battery:
+        about_battery = [f for f in pack["flags"] if f["fields"] and set(f["fields"]) <= set(BATTERY_FIELDS)]
+        pack["flags"] = [f for f in pack["flags"] if f not in about_battery]
         pack["missing"] = [f for f in pack["missing"] if f not in BATTERY_FIELDS]
-        # Every flag about the battery alone goes with it, a disagreement included.
-        pack["flags"] = [f for f in pack["flags"] if not f["fields"] or not set(f["fields"]) <= set(BATTERY_FIELDS)]
+        for k in old:
+            del pack["fields"][k]
+        left = [i for i in rows if i is not row]
+        if left:
+            _settle_after_removal(pack, rows, left, old, about_battery)
+        audit["contribution_kwh"] = _rows_total([row]) if row is not None else None
+        audit["battery_kwh"] = {"old": old.get("battery_kwh", {}).get("value"),
+                                "new": pack["fields"].get("battery_kwh", {}).get("value")}
+        audit["cleared"] = {k: v for k, v in old.items() if pack["fields"].get(k) != v}
     pack["status"] = _status(pack["flags"], pack["missing"])
     return audit
 
 
 def extract_pack(pack_dir, job_address, tenant_id="00000000-0000-0000-0000-000000000000"):
     """Run the whole intake pipeline on one pack directory. Returns the
-    canonical Design Pack dict (upload/design_pack.schema.json v1.1.2)."""
+    canonical Design Pack dict (upload/design_pack.schema.json v1.1.3)."""
     pack_dir = Path(pack_dir)
     fields, line_items, flags = {}, [], []
-    battery_source = None
+    banks, battery_source = [], None
     files = sorted(p for p in pack_dir.iterdir()
                    if p.is_file() and p.name != "ground_truth.json")
     for p in files:
@@ -549,7 +660,8 @@ def extract_pack(pack_dir, job_address, tenant_id="00000000-0000-0000-0000-00000
                           "fields": [], "source": _src(p.name, 1)})
             continue
         if kind == "pvsyst":
-            new, seen = extract_pvsyst(p)
+            new, found, seen = extract_pvsyst(p)
+            banks.extend(found)
             _merge(fields, new, flags)
             battery_source = battery_source or seen
         elif kind == "excel":
@@ -605,13 +717,13 @@ def extract_pack(pack_dir, job_address, tenant_id="00000000-0000-0000-0000-00000
         fields["province"] = _valued(province, _src("upload form", "-"), "high")
         fields["city"] = _valued(city, _src("upload form", "-"), "high")
     missing = [f for f in REQUIRED_FIELDS if f not in fields]
-    # A battery was seen but no document gives its nameplate kWh.
-    battery_source = battery_source or next((i["source"] for i in line_items if _is_battery(i)), None)
-    if battery_source and "battery_kwh" not in fields:
-        missing.append("battery_kwh")
-        flags.append({"code": "battery_capacity_missing",
-                      "message": BATTERY_CAPACITY_MISSING, "fields": ["battery_kwh"],
-                      "source": battery_source})
+    # Battery sections describe one bank, so they must agree and are never added up.
+    for other in banks[1:]:
+        if not _agree(banks[0]["value"], other["value"]):
+            flags.append(_flag("count_mismatch", f"battery_kwh: {banks[0]['value']} ({banks[0]['source']['file']}) vs "
+                               f"{other['value']} ({other['source']['file']})", ["battery_kwh"], other["source"]))
+    _settle_battery(fields, missing, flags, [i for i in line_items if _is_battery(i)],
+                    banks[0] if banks else None, fields.pop("battery_make_model", None), battery_source)
     status = _status(flags, missing)
     return {"pack_id": "00000000-0000-0000-0000-000000000000",
             "tenant_id": tenant_id, "extraction_version": EXTRACTION_VERSION,
@@ -678,6 +790,8 @@ def build_draft_quote(pack, rate_card=None):
     return {"status": "draft", "label": "DRAFT — installer review required",
             "total_cad": total, "subtotal_cad": subtotal, "tax_cad": tax_cad,
             "system_cost_cad": system_cost, "battery_cad": battery_cad,
+            "battery_kwh": f.get("battery_kwh"),
+            "notes": ["mixed battery models — see worksheet"] if "batteries" in f else [],
             "flat_cad": flat_cad, "bom_total_cad": bom_total,
             "system_kw": system_kwp, "rule_version": CONTRACT_VERSION,
             "extraction_version": pack["extraction_version"],
