@@ -1,8 +1,8 @@
 """Review and approval rules that the golden packs don't reach.
 
-Contract v2.0.4 sections 2 and 5, docs/chip-schema-conflicts.md sections 5.3 #1, #3 and #5, and
-docs/chip-followup-decisions.md sections 2 and 4. Removing a line item (section 1) is an API action
-with no code yet, so its tests come with the API.
+Contract v2.0.5 sections 2, 3 and 5, docs/chip-schema-conflicts.md sections 5.3 #1, #3 and #5,
+docs/chip-followup-decisions.md and docs/chip-battery-followups.md. There is no API code yet, so
+corrections and removals are tested on the oracle's own edit functions.
 """
 import copy
 import shutil
@@ -12,7 +12,9 @@ from conftest import GOLDEN, RATE_CARD
 from generate_golden import CALGARY, TORONTO, _excel, _pvsyst_pdf
 from jsonschema import validate
 from openpyxl import load_workbook
-from reference_extraction import APPROVAL_CHECKLIST, AS_OF, ApprovalBlocked, approve, build_draft_quote, correct_field, process_pack
+from reference_extraction import (APPROVAL_CHECKLIST, AS_OF, ApprovalBlocked, EditRefused, approve, build_draft_quote,
+                                  correct_field, process_pack, remove_item)
+from reportlab.pdfgen import canvas
 
 OVERLAP = "Flat lines are set — confirm per_w_cad excludes inverter / labour / permits"  # contract section 5
 
@@ -187,3 +189,189 @@ def test_battery_with_nameplate_capacity_is_priced_with_no_flag(tmp_path):
     assert pack["fields"]["battery_kwh"]["value"] == 20, "never the stored energy figure"
     assert pack["flags"] == [] and pack["status"] == "ready"
     assert draft["total_cad"] == pytest.approx(481380.00)
+
+
+# ---------------------------------------------------------------- docs/chip-battery-followups.md section 1
+@pytest.mark.parametrize("line, kwh, price", [("Nominal capacity 13.5 kWh", 13.5, 17550.00), ("Nominal capacity 13.55 kWh", 13.55, 17615.00),
+                                              ("Capacity: 1,013.5 kWh", 1013.5, 1317550.00), ("Nominal capacity 20 kWh", 20, 26000.00)])
+def test_decimal_capacity_is_read_and_priced(tmp_path, line, kwh, price):
+    pack, draft = _toronto(tmp_path, ["Battery:", line])
+    got = pack["fields"]["battery_kwh"]["value"]
+    assert got == kwh and type(got) is type(kwh)
+    assert draft["battery_cad"] == pytest.approx(price)
+    assert pack["flags"] == [] and pack["status"] == "ready"
+
+
+def test_decimal_capacity_in_a_parts_list(tmp_path):
+    pack, draft = _toronto_list(tmp_path, [("Battery", "Tesla Powerwall 3 13.5 kWh", 1, 17550.00)])
+    assert pack["fields"]["battery_kwh"]["value"] == 13.5
+    assert pack["fields"]["battery_make_model"]["value"] == "Tesla Powerwall 3"
+    assert draft["battery_cad"] == pytest.approx(17550.00)
+    assert pack["flags"] == [] and pack["status"] == "ready"
+
+
+@pytest.mark.parametrize("block", [["Battery: 48 V DC coupled"], ["Battery:", "48 V DC coupled"],
+                                   ["Battery:", "No battery on the east roof", "48 V DC coupled"]])
+def test_any_battery_section_with_content_counts_as_a_battery(tmp_path, schema, block):
+    _assert_battery_gap(*_toronto(tmp_path, block), schema)
+
+
+@pytest.mark.parametrize("block", [["Battery:"], ["Battery:", "No battery installed"], ["Battery: No battery installed"],
+                                   ["Battery:", "None"], ["Battery:", "System without battery"], ["Battery:", "NOT INSTALLED"]])
+def test_empty_or_negative_battery_section_is_no_battery(tmp_path, block):
+    pack, draft = _toronto(tmp_path, block)
+    assert pack["flags"] == [] and pack["missing"] == [] and pack["status"] == "ready"
+    assert draft["total_cad"] == pytest.approx(452000.00)
+
+
+def test_stored_energy_outside_a_battery_section_is_ignored(tmp_path):
+    _pvsyst_pdf(tmp_path / "pvsyst-report.pdf", {**TORONTO, "tilt_deg": "15 deg / Stored energy 18,000 kWh, tilt 15"}, "7.4", battery=[])
+    pack, _ = process_pack(tmp_path, TORONTO["address"], rate_card=RATE_CARD)
+    assert "battery_capacity_missing" not in _codes(pack)
+
+
+# ---------------------------------------------------------------- section 2: flags carry their source
+def _toronto_list(folder, battery_rows, layout="A"):
+    """The Toronto parts list with its Battery row replaced by the given rows."""
+    bom = [row for row in TORONTO["bom"] if row[0] != "Battery"] + battery_rows
+    _excel(folder / "calculation.xlsx", {**TORONTO, "bom": bom}, layout)
+    return process_pack(folder, TORONTO["address"], rate_card=RATE_CARD)
+
+
+@pytest.mark.parametrize("block, quoted", [
+    (["Manufacturer Tesla", "Model Powerwall 3", "Stored energy 18,000 kWh"], "Stored energy 18,000 kWh"),
+    (["48 V DC coupled", "Manufacturer Tesla", "Model Powerwall 3"], "Manufacturer Tesla"),
+    (["48 V DC coupled", "Lithium"], "48 V DC coupled")])
+def test_battery_flag_quotes_the_best_line(tmp_path, block, quoted):
+    pack, _ = _toronto(tmp_path, ["Battery:", *block])
+    assert pack["flags"][0]["source"] == {"file": "pvsyst-report.pdf", "page": 1, "snippet": quoted}
+
+
+def test_stored_energy_on_a_later_page_beats_the_maker_on_an_earlier_one(tmp_path):
+    pdf = canvas.Canvas(str(tmp_path / "pvsyst-report.pdf"))
+    for page in (["PVsyst V7.4", "Pnom total 200 kWp", "Battery:", "Manufacturer Tesla"], ["Battery:", "Stored energy 18,000 kWh"]):
+        for n, line in enumerate(page):
+            pdf.drawString(72, 750 - 18 * n, line)
+        pdf.showPage()
+    pdf.save()
+    pack, _ = process_pack(tmp_path, TORONTO["address"], rate_card=RATE_CARD)
+    source = next(f for f in pack["flags"] if f["code"] == "battery_capacity_missing")["source"]
+    assert (source["page"], source["snippet"]) == (2, "Stored energy 18,000 kWh")
+
+
+def test_battery_flag_from_a_parts_list_cites_the_cell(tmp_path):
+    pack, _ = _toronto_list(tmp_path, [("Battery", "Tesla Powerwall 3", 1, 26000.00)])
+    source = next(f for f in pack["flags"] if f["code"] == "battery_capacity_missing")["source"]
+    row = next(r for r in load_workbook(tmp_path / "calculation.xlsx")["BOM"].iter_rows() if r[0].value == "Battery")
+    assert (source["file"], source["page"]) == ("calculation.xlsx", f"BOM!{row[0].coordinate}")
+    assert "Tesla Powerwall 3" in source["snippet"]
+
+
+def test_unpriced_row_flag_cites_its_row(unpriced):
+    flag = next(f for f in unpriced[0]["flags"] if f["code"] == "unpriced_line_item")
+    assert flag["source"]["page"].startswith("BOM!A") and "Labour" in flag["source"]["snippet"]
+
+
+def test_every_document_flag_carries_a_source(golden_packs, schema):
+    seen = set()
+    for name, (pack, _, _) in golden_packs.items():
+        files = {p.name for p in (GOLDEN / name).iterdir()}
+        for flag in pack["flags"]:
+            assert flag["source"]["file"] in files, f"{name}: {flag['code']}"
+            seen.add(flag["code"])
+    assert seen == {"scan_degraded", "count_mismatch", "address_mismatch", "refused", "marketing_price_ignored"}
+
+
+def test_price_mismatch_carries_a_source_and_clears_on_rebuild(golden_packs, schema):
+    pack = copy.deepcopy(golden_packs["multi_calgary"][0])
+    price = pack["line_items"][0]["extended_cad"]
+    pack["line_items"][0]["extended_cad"] = price * 1.5
+    build_draft_quote(pack, rate_card=RATE_CARD)
+    validate(instance=pack, schema=schema)
+    assert pack["flags"][0]["code"] == "price_mismatch" and pack["flags"][0]["source"]["file"] == "calculation.xlsx"
+    pack["line_items"][0]["extended_cad"] = price
+    build_draft_quote(pack, rate_card=RATE_CARD)
+    assert pack["flags"] == []
+
+
+def test_rate_card_flags_have_no_source(golden_packs):
+    pack, _ = _quote(golden_packs, labour_flat_cad=5000, review_by="2026-12-01")
+    assert _codes(pack) == {"rate_card_overlap", "stale_rate_card"}
+    assert all("source" not in f for f in pack["flags"])
+
+
+# ---------------------------------------------------------------- section 3: removing a line item
+def _rebuilt(pack, schema):
+    draft = build_draft_quote(pack, rate_card=RATE_CARD)
+    validate(instance=pack, schema=schema)
+    return draft
+
+
+def _assert_no_battery(pack, draft):
+    assert "battery_kwh" not in pack["fields"] and "battery_make_model" not in pack["fields"]
+    assert pack["flags"] == [] and pack["missing"] == [] and pack["status"] == "ready"
+    assert draft["battery_cad"] == 0 and draft["total_cad"] == pytest.approx(452000.00)
+    assert approve(draft, pack, "A. Installer", APPROVAL_CHECKLIST)["status"] == "approved"
+
+
+@pytest.mark.parametrize("name, row", [("excel_layout_b_toronto", "Battery - Tesla Powerwall 3 20 kWh"), ("pvsyst_v7_toronto_battery", "Battery")])
+def test_removing_the_battery_row_removes_it_from_the_price(golden_packs, schema, name, row):
+    original = golden_packs[name][0]
+    pack = copy.deepcopy(original)
+    audit = remove_item(pack, row, "A. Installer")
+    _assert_no_battery(pack, _rebuilt(pack, schema))
+    assert audit["by"] == "A. Installer" and audit["item"] == row
+    assert audit["cleared"] == {k: original["fields"][k] for k in ("battery_kwh", "battery_make_model")}, "values with their sources"
+
+
+def test_removing_one_of_two_battery_rows_leaves_the_price(tmp_path, schema):
+    pack, before = _toronto_list(tmp_path, [("Battery", "Model A 10 kWh", 1, 13000.00), ("Battery", "Model B 10 kWh", 1, 13000.00)])
+    kwh = pack["fields"]["battery_kwh"]
+    audit = remove_item(pack, "Battery - Model A 10 kWh", "A. Installer")
+    after = _rebuilt(pack, schema)
+    assert pack["fields"]["battery_kwh"] == kwh and audit["cleared"] == {}
+    assert (after["battery_cad"], after["total_cad"]) == (before["battery_cad"], before["total_cad"])
+    remove_item(pack, "Battery - Model B 10 kWh", "A. Installer")
+    _assert_no_battery(pack, _rebuilt(pack, schema))
+
+
+def test_removing_the_battery_closes_the_capacity_flag(tmp_path, schema):
+    pack, _ = _toronto(tmp_path, ["Battery:", *MAKE, *STORED])
+    remove_item(pack, "Battery", "A. Installer")
+    _assert_no_battery(pack, _rebuilt(pack, schema))
+    again, _ = process_pack(tmp_path, TORONTO["address"], rate_card=RATE_CARD)
+    assert "battery_capacity_missing" in _codes(again), "extracting again brings the battery back"
+
+
+def test_removing_the_battery_clears_a_disagreement_about_it(tmp_path, schema):
+    _pvsyst_pdf(tmp_path / "pvsyst-report.pdf", TORONTO, "7.4", battery=["Battery:", *MAKE, "Nominal capacity 18 kWh"])
+    pack, _ = _toronto_list(tmp_path, [("Battery", "Tesla Powerwall 3 20 kWh", 1, 26000.00)])
+    assert pack["status"] == "blocked"
+    remove_item(pack, "Battery - Tesla Powerwall 3 20 kWh", "A. Installer")
+    _assert_no_battery(pack, _rebuilt(pack, schema))
+
+
+def test_removing_an_unpriced_row_clears_its_flag_and_no_field(unpriced, schema):
+    pack, _ = unpriced
+    fields = copy.deepcopy(pack["fields"])
+    remove_item(pack, "Labour - Install labour", "A. Installer")
+    draft = _rebuilt(pack, schema)
+    assert pack["fields"] == fields
+    assert "unpriced_line_item" not in _codes(pack) and pack["status"] == "ready"
+    assert draft["total_cad"] == pytest.approx(252000.00)
+
+
+def test_removal_is_refused_once_approved(golden_packs):
+    pack = copy.deepcopy(golden_packs["excel_layout_b_toronto"][0])
+    pack["status"] = "approved"
+    before = copy.deepcopy(pack)
+    with pytest.raises(EditRefused, match="approved"):
+        remove_item(pack, "Battery - Tesla Powerwall 3 20 kWh", "A. Installer")
+    assert pack == before
+
+
+def test_removing_an_unknown_row_is_refused(golden_packs):
+    pack = copy.deepcopy(golden_packs["pvsyst_v8_calgary"][0])
+    for row in ("Battery", "Crane"):
+        with pytest.raises(EditRefused, match="no such line item"):
+            remove_item(pack, row, "A. Installer")

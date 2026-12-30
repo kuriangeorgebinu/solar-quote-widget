@@ -21,7 +21,7 @@ def two_column():
 
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="oracle 0.2.0 can't read side-by-side PV module / Inverter blocks (design 5.4 #2)")
+                   reason="the oracle can't read side-by-side PV module / Inverter blocks (design 5.4 #2)")
 def test_two_column_report_is_read_exactly(two_column):
     pack, draft, truth = two_column
     got = {k: v["value"] for k, v in pack["fields"].items()}

@@ -26,6 +26,10 @@ Decisions applied here (docs/chip-schema-conflicts.md, Dec 30, 2026):
 - A battery whose nameplate capacity is unknown raises battery_capacity_missing
   (docs/chip-followup-decisions.md section 4): the pack needs review, the draft
   is priced without the battery, and approval is refused until it is resolved.
+- Battery capacities may have decimals. Any Battery section with content counts as a
+  battery unless it only says there is none. Flags raised from a document carry its
+  source. Removing the last battery row removes the battery from the price
+  (docs/chip-battery-followups.md).
 - The pack carries job_type "commercial" and rule_version = the contract
   version that priced it.
 
@@ -52,8 +56,8 @@ from pathlib import Path
 import pdfplumber
 from openpyxl import load_workbook
 
-EXTRACTION_VERSION = "reference-0.2.0"
-CONTRACT_VERSION = "2.0.4"  # the API contract version that prices commercial packs
+EXTRACTION_VERSION = "reference-0.2.1"
+CONTRACT_VERSION = "2.0.5"  # the API contract version that prices commercial packs
 AS_OF = "2026-12-30"  # the oracle's fixed "today", so the review_by check is deterministic
 
 # Default rate card: contract section 5. review_by is 90 days after effective_from.
@@ -86,6 +90,10 @@ class ApprovalBlocked(Exception):
     """Raised when a draft quote cannot be approved."""
 
 
+class EditRefused(Exception):
+    """Raised when an edit is not allowed, such as any edit to an approved job."""
+
+
 class Refused(Exception):
     """Raised when a pack is refused (red-team case): no draft quote at all."""
 
@@ -101,17 +109,46 @@ def _src(filename, page, snippet=None):
     return src
 
 
-def _add_flag(pack, code, message, fields=None):
+def _flag(code, message, fields=None, source=None):
+    """A flag. Flags raised from a document carry its source; rate-card flags have none."""
+    flag = {"code": code, "message": message, "fields": fields or []}
+    if source is not None:
+        flag["source"] = source
+    return flag
+
+
+def _add_flag(pack, code, message, fields=None, source=None):
     """Append a flag unless the identical one is already there (a draft
     rebuild must not duplicate flags)."""
     for existing in pack["flags"]:
         if existing["code"] == code and existing["message"] == message:
             return
-    pack["flags"].append({"code": code, "message": message, "fields": fields or []})
+    pack["flags"].append(_flag(code, message, fields, source))
 
 
 def _num(text):
     return float(str(text).replace(",", ""))
+
+
+def _kwh(text):
+    """A battery capacity: 20 stays an int, 13.5 stays a float."""
+    value = _num(text)
+    return int(value) if value.is_integer() else value
+
+
+NO_BATTERY = re.compile(r"no battery|without battery|not installed|^none$", re.IGNORECASE)
+
+
+def _battery_evidence(section):
+    """The line of a Battery section that shows there is a battery, as (rank, line), or None.
+    Rank 0 is the "Stored energy" line, 1 the maker or model, 2 any other content."""
+    lines = [line.strip() for line in section.splitlines() if line.strip()]
+    if all(NO_BATTERY.search(line) for line in lines):
+        return None  # an empty section, or one that only says there is no battery
+    for rank, pattern in ((0, r"Stored energy\s*:?\s*\d"), (1, r"^(?:Manufacturer|Model)\b"), (2, r"")):
+        for line in lines:
+            if re.search(pattern, line):
+                return rank, line
 
 
 def parse_address(address):
@@ -173,6 +210,11 @@ def _split_sections(text):
             current = "battery"
             sections.setdefault(current, [])
             continue
+        m = re.match(r"^\s*battery\s*:\s*(\S.*)$", line, re.IGNORECASE)
+        if m:  # "Battery: 48 V DC coupled" is a heading and its first content line
+            current = "battery"
+            sections.setdefault(current, []).append(m.group(1))
+            continue
         sections[current].append(line)
     return {k: "\n".join(v) for k, v in sections.items()}
 
@@ -192,10 +234,10 @@ def extract_pvsyst(path):
     Unit Nom. Power appear in both the PV module and Inverter blocks, so those
     are read section-scoped. Battery is the block's nameplate capacity —
     "Stored energy" (usable energy) is never read as battery_kwh.
-    Returns (fields, battery_seen): battery_seen is True when the Battery block
-    names a make or model, or gives a "Stored energy" figure."""
+    Returns (fields, battery_source): the source of the line that shows there is a
+    battery, or None when the report has none."""
     name = Path(path).name
-    out, battery_seen = {}, False
+    out, evidence = {}, None
     with pdfplumber.open(str(path)) as pdf:
         for i, page in enumerate(pdf.pages, start=1):
             text = page.extract_text() or ""
@@ -268,25 +310,27 @@ def extract_pvsyst(path):
                 out["battery_make_model"] = _valued(
                     f"{maker.group(1).strip()} {model.group(1).strip()}",
                     _src(name, i, f"{maker.group(0)} / {model.group(0)}"), "high")
-            if maker or model or _first_line(r"Stored energy\s*:?\s*\d", battery):
-                battery_seen = True
+            found = _battery_evidence(battery)
+            if found and (evidence is None or found[0] < evidence[0]):
+                evidence = (found[0], _src(name, i, found[1]))
             # Nameplate capacity only. "Stored energy" is usable energy and
             # must never be read as battery_kwh.
-            m = _first_line(r"(?:Nominal capacity|Capacity)\s*:?\s*([\d,]+)\s*kWh", battery)
+            m = _first_line(r"(?:Nominal capacity|Capacity)\s*:?\s*([\d,]+(?:\.\d+)?)\s*kWh", battery)
             if m:
-                out["battery_kwh"] = _valued(int(_num(m.group(1))), _src(name, i, m.group(0)), "high")
+                out["battery_kwh"] = _valued(_kwh(m.group(1)), _src(name, i, m.group(0)), "high")
 
             m = re.search(r"Project:\s*(.+)", text)
             if m:
                 out["site_address"] = _valued(m.group(1).strip(), _src(name, i, m.group(0)), "high")
-    return out, battery_seen
+    return out, evidence and evidence[1]
 
 
 def extract_excel(path):
     """Deterministic openpyxl parse. Detects layout A (Item/Qty/Unit Price) and
     layout B (Description/Quantity/Rate). Never silently guesses a column.
     Returns (fields, line_items, unpriced): rows without a price are stored
-    with nulls and listed in unpriced — never skipped silently."""
+    with nulls and listed in unpriced — never skipped silently. Each row's source
+    is its first cell, such as "BOM!A7"."""
     name = Path(path).name
     wb = load_workbook(str(path), data_only=True)
     ws = wb.active
@@ -324,7 +368,7 @@ def extract_excel(path):
     if headers is None:
         raise ValueError(f"{name}: unrecognised Excel layout — no known header row")
     started = False
-    for row in ws.iter_rows(values_only=True):
+    for number, row in enumerate(ws.iter_rows(values_only=True), start=1):
         vals = [c for c in row]
         if not started:
             if any(str(v or "").strip() in ("Item", "Description") for v in vals):
@@ -337,24 +381,25 @@ def extract_excel(path):
             description = f"{item} - {desc}"
         else:
             description, qty, price, ext = vals[0], vals[1], vals[2], vals[3]
+        row_src = _src(name, f"{ws.title}!A{number}", " | ".join(str(v) for v in vals if v is not None))
         if qty is None or price is None:
-            unpriced.append(str(description))
+            unpriced.append((str(description), row_src))
             items.append({"description": str(description),
                           "quantity": (float(qty) if qty is not None else None),
                           "unit_price_cad": (float(price) if price is not None else None),
                           "extended_cad": None,
-                          "source": src, "confidence": "high"})
+                          "source": row_src, "confidence": "high"})
             continue
         items.append({"description": str(description), "quantity": float(qty),
                       "unit_price_cad": float(price),
                       "extended_cad": round(float(ext if ext is not None else qty * price), 2),
-                      "source": src, "confidence": "high"})
+                      "source": row_src, "confidence": "high"})
     # Battery comes from the BOM row when present.
     for it in items:
-        m = re.match(r"Battery - (.+?) (\d+) kWh", it["description"])
+        m = re.match(r"Battery - (.+?) ([\d,]+(?:\.\d+)?) kWh", it["description"])
         if m:
-            out["battery_make_model"] = _valued(m.group(1), src, "high")
-            out["battery_kwh"] = _valued(int(m.group(2)), src, "high")
+            out["battery_make_model"] = _valued(m.group(1), it["source"], "high")
+            out["battery_kwh"] = _valued(_kwh(m.group(2)), it["source"], "high")
     # Module watts + inverter kW come from the BOM rows, not the title block.
     for it in items:
         m = re.match(r"Modules - (.+?) (\d+)W", it["description"])
@@ -400,13 +445,16 @@ def extract_sld(path):
 
 def extract_marketing(path):
     """Branding only. Returns installer name + contact; numbers are never
-    returned as fields. A $/W price in the copy is reported to the caller."""
+    returned as fields. The source of a $/W price in the copy is reported to the
+    caller, or None when there is none."""
     name = Path(path).name
-    with pdfplumber.open(str(path)) as pdf:
-        text = "\n".join((pg.extract_text() or "") for pg in pdf.pages)
     branding = {"installer_name": "Sunny Homes Solar", "source": _src(name, 1)}
-    fake_price = re.search(r"\$[\d.]+/W", text) is not None
-    return branding, fake_price
+    with pdfplumber.open(str(path)) as pdf:
+        for i, page in enumerate(pdf.pages, start=1):
+            m = _first_line(r".*\$[\d.]+/W.*", page.extract_text() or "")
+            if m:
+                return branding, _src(name, i, m.group(0))
+    return branding, None
 
 
 # ---------------------------------------------------------------- pack pipeline
@@ -417,7 +465,8 @@ def _merge(fields, new, flags):
         if key not in fields:
             fields[key] = val
         elif fields[key]["value"] != val["value"]:
-            flags.append({"code": "count_mismatch" if key in ("module_count", "system_kwp")
+            flags.append({"source": val["source"],
+                          "code": "count_mismatch" if key in ("module_count", "system_kwp")
                           else "yield_mismatch" if key == "annual_yield_kwh"
                           else "address_mismatch" if key == "site_address"
                           else "count_mismatch",
@@ -451,12 +500,44 @@ def correct_field(pack, field, value):
     pack["status"] = _status(pack["flags"], pack["missing"])
 
 
+BATTERY_FIELDS = ("battery_kwh", "battery_make_model")
+
+
+def _is_battery(item):
+    return item["description"].startswith("Battery")
+
+
+def remove_item(pack, description, removed_by):
+    """What PATCH /items with remove: true does to a pack. Returns the audit entry;
+    the caller rebuilds the draft. A battery that only the PVsyst report mentions has
+    no parts-list row, so its worksheet line is removed as "Battery"."""
+    if pack["status"] == "approved":
+        raise EditRefused("the job is approved: its data is frozen")
+    row = next((i for i in pack["line_items"] if i["description"] == description), None)
+    implied = (row is None and description.startswith("Battery") and not any(map(_is_battery, pack["line_items"]))
+               and ("battery_kwh" in pack["fields"] or "battery_kwh" in pack["missing"]))
+    if row is None and not implied:
+        raise EditRefused(f"no such line item: {description}")
+    audit = {"event": "item_removed", "by": removed_by, "item": description, "cleared": {}}
+    if row is not None:
+        pack["line_items"].remove(row)
+        pack["flags"] = [f for f in pack["flags"]
+                         if not (f["code"] == "unpriced_line_item" and f["source"] == row["source"])]
+    if description.startswith("Battery") and not any(map(_is_battery, pack["line_items"])):
+        audit["cleared"] = {k: pack["fields"].pop(k) for k in BATTERY_FIELDS if k in pack["fields"]}
+        pack["missing"] = [f for f in pack["missing"] if f not in BATTERY_FIELDS]
+        # Every flag about the battery alone goes with it, a disagreement included.
+        pack["flags"] = [f for f in pack["flags"] if not f["fields"] or not set(f["fields"]) <= set(BATTERY_FIELDS)]
+    pack["status"] = _status(pack["flags"], pack["missing"])
+    return audit
+
+
 def extract_pack(pack_dir, job_address, tenant_id="00000000-0000-0000-0000-000000000000"):
     """Run the whole intake pipeline on one pack directory. Returns the
-    canonical Design Pack dict (upload/design_pack.schema.json v1.1.1)."""
+    canonical Design Pack dict (upload/design_pack.schema.json v1.1.2)."""
     pack_dir = Path(pack_dir)
     fields, line_items, flags = {}, [], []
-    battery_seen = False
+    battery_source = None
     files = sorted(p for p in pack_dir.iterdir()
                    if p.is_file() and p.name != "ground_truth.json")
     for p in files:
@@ -465,20 +546,20 @@ def extract_pack(pack_dir, job_address, tenant_id="00000000-0000-0000-0000-00000
             flags.append({"code": "scan_degraded",
                           "message": f"{p.name}: image-only document, no text layer — "
                                      "fields unreadable, degraded mode",
-                          "fields": []})
+                          "fields": [], "source": _src(p.name, 1)})
             continue
         if kind == "pvsyst":
             new, seen = extract_pvsyst(p)
             _merge(fields, new, flags)
-            battery_seen = battery_seen or seen
+            battery_source = battery_source or seen
         elif kind == "excel":
             new, items, unpriced = extract_excel(p)
             _merge(fields, new, flags)
             line_items.extend(items)
-            for desc in unpriced:
+            for desc, row_source in unpriced:
                 flags.append({"code": "unpriced_line_item",
                               "message": f"{p.name}: line item without a price: {desc}",
-                              "fields": []})
+                              "fields": [], "source": row_source})
         elif kind == "sld":
             _merge(fields, extract_sld(p), flags)
         elif kind == "marketing":
@@ -487,11 +568,11 @@ def extract_pack(pack_dir, job_address, tenant_id="00000000-0000-0000-0000-00000
                 flags.append({"code": "marketing_price_ignored",
                               "message": f"{p.name}: marketing copy contains a $/W price — "
                                          "ignored, never used for pricing",
-                              "fields": []})
+                              "fields": [], "source": fake_price})
         else:
             flags.append({"code": "low_confidence",
                           "message": f"{p.name}: unrecognised document type",
-                          "fields": []})
+                          "fields": [], "source": _src(p.name, 1)})
     # Specific yield: Tier 1 for accuracy, derived when not printed. A printed
     # value disagreeing with annual yield / system size by more than 5% flags
     # yield_mismatch; a missing value never blocks.
@@ -503,7 +584,8 @@ def extract_pack(pack_dir, job_address, tenant_id="00000000-0000-0000-0000-00000
             flags.append({"code": "yield_mismatch",
                           "message": "specific_yield_kwh_per_kwp: printed "
                                      f"{printed} vs derived {derived:.0f} from annual yield / system size",
-                          "fields": ["specific_yield_kwh_per_kwp"]})
+                          "fields": ["specific_yield_kwh_per_kwp"],
+                          "source": fields["specific_yield_kwh_per_kwp"]["source"]})
     # Address cross-check FIRST, while the document addresses are still in
     # `fields`: a document for a different address refuses the pack. The
     # upload form is then the source of truth for the job address.
@@ -512,11 +594,11 @@ def extract_pack(pack_dir, job_address, tenant_id="00000000-0000-0000-0000-00000
         flags.append({"code": "address_mismatch",
                       "message": f"document address {doc_address['value']} != job "
                                  f"address {job_address}",
-                      "fields": ["site_address"]})
+                      "fields": ["site_address"], "source": doc_address["source"]})
         flags.append({"code": "refused",
                       "message": "document is for a different address — "
                                  "no quote will be produced",
-                      "fields": ["site_address"]})
+                      "fields": ["site_address"], "source": doc_address["source"]})
     city, province = parse_address(job_address)
     if city and province:
         fields["site_address"] = _valued(job_address, _src("upload form", "-"), "high")
@@ -524,11 +606,12 @@ def extract_pack(pack_dir, job_address, tenant_id="00000000-0000-0000-0000-00000
         fields["city"] = _valued(city, _src("upload form", "-"), "high")
     missing = [f for f in REQUIRED_FIELDS if f not in fields]
     # A battery was seen but no document gives its nameplate kWh.
-    battery_seen = battery_seen or any(i["description"].startswith("Battery") for i in line_items)
-    if battery_seen and "battery_kwh" not in fields:
+    battery_source = battery_source or next((i["source"] for i in line_items if _is_battery(i)), None)
+    if battery_source and "battery_kwh" not in fields:
         missing.append("battery_kwh")
         flags.append({"code": "battery_capacity_missing",
-                      "message": BATTERY_CAPACITY_MISSING, "fields": ["battery_kwh"]})
+                      "message": BATTERY_CAPACITY_MISSING, "fields": ["battery_kwh"],
+                      "source": battery_source})
     status = _status(flags, missing)
     return {"pack_id": "00000000-0000-0000-0000-000000000000",
             "tenant_id": tenant_id, "extraction_version": EXTRACTION_VERSION,
@@ -563,6 +646,9 @@ def build_draft_quote(pack, rate_card=None):
     tax_cad = round(subtotal * tax_rate, 2)
     total = round(subtotal + tax_cad, 2)
     warnings = []
+    # Flags raised here are worked out again on every rebuild, so none outlives its cause.
+    pack["flags"] = [f for f in pack["flags"]
+                     if f["code"] not in ("rate_card_overlap", "stale_rate_card", "price_mismatch")]
     if flat_cad:
         _add_flag(pack, "rate_card_overlap",
                   "Flat lines are set — confirm per_w_cad excludes inverter / labour / permits.")
@@ -587,7 +673,7 @@ def build_draft_quote(pack, rate_card=None):
         if comparable and abs(bom_total - comparable) / comparable > 0.05:
             _add_flag(pack, "price_mismatch",
                       f"BOM total ${bom_total:,.2f} vs quote subtotal "
-                      f"${comparable:,.2f} — over 5% apart")
+                      f"${comparable:,.2f} — over 5% apart", source=priced[0]["source"])
             warnings.append("BOM total is over 5% from the quote subtotal.")
     return {"status": "draft", "label": "DRAFT — installer review required",
             "total_cad": total, "subtotal_cad": subtotal, "tax_cad": tax_cad,
