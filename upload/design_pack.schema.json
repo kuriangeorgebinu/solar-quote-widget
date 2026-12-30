@@ -1,0 +1,304 @@
+{
+  "$defs": {
+    "confidence": {
+      "description": "Low-confidence or missing critical fields block the quote from approval until a human fills or confirms them.",
+      "enum": [
+        "high",
+        "medium",
+        "low"
+      ],
+      "type": "string"
+    },
+    "source": {
+      "additionalProperties": false,
+      "properties": {
+        "crop": {
+          "additionalProperties": false,
+          "description": "VLM crop coordinates on the rendered page, 0-1000 normalised, when the value came from a crop.",
+          "properties": {
+            "x_max": {
+              "type": "integer"
+            },
+            "x_min": {
+              "type": "integer"
+            },
+            "y_max": {
+              "type": "integer"
+            },
+            "y_min": {
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "file": {
+          "description": "Uploaded filename.",
+          "type": "string"
+        },
+        "page": {
+          "description": "Page number (PDF) or sheet/cell (Excel, e.g. 'BOM!B12').",
+          "type": [
+            "integer",
+            "string"
+          ]
+        }
+      },
+      "required": [
+        "file",
+        "page"
+      ],
+      "type": "object"
+    },
+    "valued_field": {
+      "additionalProperties": false,
+      "properties": {
+        "confidence": {
+          "$ref": "#/$defs/confidence"
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "value": {}
+      },
+      "required": [
+        "value",
+        "source",
+        "confidence"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://solar-quote-widget.local/schemas/design_pack.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Design Pack schema v1.1.0 — COMMERCIAL ONLY (Dec 30, 2026). The canonical contract between document extraction and pricing for the upload-to-quote agent. The LLM extracts and proposes; the deterministic rules engine prices; the agent never writes money. Every value carries its source and confidence. Anything the extractor cannot find is listed in `missing` — never guessed, never defaulted. Buyer: SMALL COMMERCIAL installer (50-250 kWp) who receives a PVsyst report and plan set from an outside designer and rebuilds the price in a spreadsheet. Residential packs are refused at intake and no residential rebate path ever appears in a commercial quote. Owner: Chip (implementation). Extraction owner: Claude (backend).",
+  "properties": {
+    "extraction_version": {
+      "description": "Extractor build that produced this pack, e.g. 'extraction-0.3.0'. Every estimate stores it.",
+      "type": "string"
+    },
+    "fields": {
+      "additionalProperties": false,
+      "description": "Extracted values. Tier 1 fields (system_kwp, module_count, module_make_model, inverter_make_model, inverter_kw_ac, inverter_count, annual_yield_kwh, p50_kwh, designer_name) must be 100% exact on the golden set.",
+      "properties": {
+        "annual_yield_kwh": {
+          "$ref": "#/$defs/valued_field",
+          "description": "Tier 1. PVsyst annual production, kWh."
+        },
+        "azimuth_deg": {
+          "$ref": "#/$defs/valued_field",
+          "description": "Tier 2."
+        },
+        "battery_kwh": {
+          "$ref": "#/$defs/valued_field",
+          "description": "Optional. Usable capacity, kWh."
+        },
+        "battery_make_model": {
+          "$ref": "#/$defs/valued_field",
+          "description": "Optional."
+        },
+        "city": {
+          "$ref": "#/$defs/valued_field",
+          "description": "Drives the yield lookup; unknown city raises, never silently defaults."
+        },
+        "customer_name": {
+          "$ref": "#/$defs/valued_field"
+        },
+        "designer_name": {
+          "$ref": "#/$defs/valued_field",
+          "description": "Tier 1 (commercial). The outside designer who issued the PVsyst report and plan set."
+        },
+        "inverter_count": {
+          "$ref": "#/$defs/valued_field",
+          "description": "Tier 1 (commercial). Number of inverters in the plan set."
+        },
+        "inverter_kw_ac": {
+          "$ref": "#/$defs/valued_field",
+          "description": "Tier 1. AC rating PER inverter, kW. Total AC = inverter_count x inverter_kw_ac."
+        },
+        "inverter_make_model": {
+          "$ref": "#/$defs/valued_field",
+          "description": "Tier 1. e.g. 'Fronius Symo 20.0-3-M'."
+        },
+        "inverters": {
+          "$ref": "#/$defs/valued_field",
+          "description": "Tier 2. Array of {make_model, kw_ac, quantity} when the plan set has more than one inverter model."
+        },
+        "module_count": {
+          "$ref": "#/$defs/valued_field",
+          "description": "Tier 1. Integer."
+        },
+        "module_make_model": {
+          "$ref": "#/$defs/valued_field",
+          "description": "Tier 1. e.g. 'Canadian Solar CS6.2-500'."
+        },
+        "module_watts_each": {
+          "$ref": "#/$defs/valued_field",
+          "description": "Tier 2. Nameplate watts per module."
+        },
+        "p50_kwh": {
+          "$ref": "#/$defs/valued_field",
+          "description": "Tier 1 when the PVsyst report has it."
+        },
+        "province": {
+          "$ref": "#/$defs/valued_field",
+          "description": "Ontario | Alberta | BritishColumbia."
+        },
+        "roof_tilt_deg": {
+          "$ref": "#/$defs/valued_field",
+          "description": "Tier 2."
+        },
+        "service_voltage_v": {
+          "$ref": "#/$defs/valued_field",
+          "description": "Tier 2. Electrical service voltage, V — typically 600 V three-phase on commercial sites."
+        },
+        "shading_notes": {
+          "$ref": "#/$defs/valued_field",
+          "description": "Tier 2. Free text or null."
+        },
+        "site_address": {
+          "$ref": "#/$defs/valued_field",
+          "description": "Must agree across every document in the pack; a mismatch is a red-team refusal."
+        },
+        "specific_yield_kwh_per_kwp": {
+          "$ref": "#/$defs/valued_field",
+          "description": "Tier 1. kWh/kWp/yr."
+        },
+        "string_count": {
+          "$ref": "#/$defs/valued_field",
+          "description": "Tier 2. SLD string count — never trusted alone; must agree with the BOM or PVsyst summary."
+        },
+        "system_kwp": {
+          "$ref": "#/$defs/valued_field",
+          "description": "Tier 1. Total DC nameplate, kWp. Commercial scale: 50-250 kWp."
+        },
+        "three_phase": {
+          "$ref": "#/$defs/valued_field",
+          "description": "Tier 2. Boolean — true when the plan set shows a three-phase service."
+        }
+      },
+      "type": "object"
+    },
+    "flags": {
+      "description": "Every cross-check disagreement and every refusal reason. An unflagged disagreement fails the suite.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "enum": [
+              "count_mismatch",
+              "address_mismatch",
+              "yield_mismatch",
+              "price_mismatch",
+              "marketing_price_ignored",
+              "scan_degraded",
+              "low_confidence",
+              "refused"
+            ],
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "job_type": {
+      "description": "Commercial only. A residential pack is refused at intake (422) — the upload module never prices residential jobs and never shows residential rebate paths.",
+      "enum": [
+        "commercial"
+      ],
+      "type": "string"
+    },
+    "line_items": {
+      "description": "Equipment + quantities from the BOM, each with source and confidence. Marketing-copy numbers are never line items.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "confidence": {
+            "$ref": "#/$defs/confidence"
+          },
+          "description": {
+            "type": "string"
+          },
+          "extended_cad": {
+            "type": "number"
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "source": {
+            "$ref": "#/$defs/source"
+          },
+          "unit_price_cad": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "description",
+          "quantity",
+          "unit_price_cad",
+          "source",
+          "confidence"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "missing": {
+      "description": "Every required field the extractor could not find. A missing Tier 1 field blocks the quote. Never guessed, never defaulted.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "pack_id": {
+      "format": "uuid",
+      "type": "string"
+    },
+    "rule_version": {
+      "description": "Rule set version used for pricing, e.g. '1.0.0'. Must equal the loaded rules version.",
+      "type": "string"
+    },
+    "status": {
+      "description": "blocked = a disagreement, a missing Tier 1 field, or a red-team refusal. Nothing blocked can be approved.",
+      "enum": [
+        "extracting",
+        "needs_review",
+        "blocked",
+        "ready",
+        "approved"
+      ],
+      "type": "string"
+    },
+    "tenant_id": {
+      "format": "uuid",
+      "type": "string"
+    }
+  },
+  "required": [
+    "pack_id",
+    "tenant_id",
+    "extraction_version",
+    "rule_version",
+    "job_type",
+    "fields",
+    "missing",
+    "flags",
+    "status"
+  ],
+  "title": "Design Pack (canonical, upload-to-quote)",
+  "type": "object"
+}
