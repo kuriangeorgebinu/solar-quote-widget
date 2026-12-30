@@ -250,5 +250,46 @@ Checklist for this update:
 ### Addition to §11.1 — battery row removal and price
 
 
-- Removing a battery row subtracts that row's contribution (quantity × kWh) from the battery total; removing the last battery row removes the battery from the price entirely.
 
+
+- Removing a battery row subtracts that row's contribution (quantity × kWh) from the battery total and re-prices; removing the last battery row removes the battery from the price entirely.
+
+## 12. Multi-battery design updates — Dec 30, 2026 (Nova) — design only, not yet implemented
+
+Backend rule (contract v2.0.6 candidate, schema v1.1.3): `battery_kwh` is now the SUM of quantity × kWh across all battery rows.
+
+### 12.1 Worksheet — multi-battery rows (review screen)
+
+- Each battery row shows its own make/model, quantity, kWh each, and extended amount (quantity × kWh each × the rate card's `battery_cad_per_kwh`).
+- A battery total line below the battery rows shows the summed kWh and the summed price. That summed kWh is `battery_kwh`.
+- The total line is read-only: it is the sum of the rows, never typed in. Changing a row's quantity or kWh each re-prices the total.
+
+### 12.2 Client quotation — mixed models
+
+- The client quotation shows the total battery kWh and the total battery line (one line, one price).
+- When the pack has more than one distinct battery model, the quotation notes "mixed battery models — see worksheet", and the worksheet rows carry each row's own make/model so the client can see exactly what is in the pack.
+- The new Tier 2 `batteries` array `{make_model, kwh_each, quantity, source}` is only present for mixed models; single-model packs omit it. The quotation never lists per-model detail for a single-model pack.
+
+### 12.3 Remove behaviour — battery rows
+
+- As fixed in the §11.1 addition above: removing a battery row subtracts that row's contribution (quantity × kWh) from the battery total and re-prices; removing the last battery row removes the battery from the price entirely. The §11.1 line was checked against this rule and corrected to include "and re-prices".
+- Removal uses the Remove control in §11.1 (`PATCH /api/v1/upload-jobs/{job_id}/items` with `{ item_id, remove: true }`), is recorded in the audit trail, and is refused once the job is approved.
+
+### 12.4 Blocked state — count mismatch after a removal
+
+- If, after a removal, the remaining rows disagree with the PVsyst bank figure, the pack is blocked: the review screen shows the `count_mismatch` flag with its source (file, page, snippet), and approval is refused while the pack is blocked (job status `blocked`, per contract v2.0.0 §8).
+- The flag offers two fix paths: correct `battery_kwh` via `PATCH /fields`, or re-run extraction to restore the row. Either path clears the flag; the installer picks, the screen does not pick for them.
+
+### 12.5 Flag display — missing-quantity variant of battery_capacity_missing
+
+- §11.2 covers the missing-quantity variant as well as the missing-capacity variant. When a battery row has a per-unit capacity but no quantity, the flags list shows: "Battery row '<description>' has a per-unit capacity but no quantity — total battery capacity unknown. Enter the quantity or remove the row." — with its source shown (file, page, snippet of the line it came from).
+- The battery row is shown as an unpriced worksheet line (make/model when known, kWh each shown, quantity blank, price blank) until the installer enters the quantity or removes the row (Remove control, §11.1).
+- Approval is refused while the flag is open, as in §11.2.
+
+Checklist for this update:
+
+- [ ] Multi-battery worksheet rows and total line (§12.1) — specified.
+- [ ] Client quotation mixed-model note and Tier 2 batteries array (§12.2) — specified.
+- [ ] Remove behaviour checked and fixed in §11.1 (§12.3) — specified.
+- [ ] Blocked state with count_mismatch flag and two fix paths (§12.4) — specified.
+- [ ] Missing-quantity flag variant confirmed in §11.2 (§12.5) — specified.
