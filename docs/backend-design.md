@@ -6,7 +6,7 @@
 | Date | 2026-12-30 |
 | Status | Finalized against contract **v2.0.1**, for Nova's gate check. **Feature coding is paused. Deployment waits until the app is ready.** |
 | Contract | [`upload-to-quote-api.md`](upload-to-quote-api.md) is the authority for routes, names and shapes. If this document disagrees with it, the contract wins |
-| One gap | Chip's Design Pack schema v1.1.0 isn't in the repo, so the mapping in [section 5](#5-design-pack) is provisional |
+| Schema | [`upload/design_pack.schema.json`](../upload/design_pack.schema.json) v1.1.0. [Section 5](#5-design-pack) maps to it and lists where it conflicts with the contract |
 | Related | [Plan](backend-plan.md), [Lightsail plan](../deploy/lightsail-plan.md), [widget backend](../backend/README.md) |
 
 ## 1. What we are building
@@ -176,11 +176,10 @@ A **missing** Tier 1 value leads to `blocked`, which a person can fix by typing 
 
 ## 5. Design Pack
 
-The canonical shape is `upload/design_pack.schema.json` v1.1.0, owned by Chip. **It isn't in the repo and I have not seen it.** The parked branch holds an older shape of my own, which will be
-replaced. The Tier 1 and Tier 2 lists also live in that schema.
+The canonical shape is [`upload/design_pack.schema.json`](../upload/design_pack.schema.json) v1.1.0, owned by Chip. The parked branch holds an older shape of my own, which will be replaced.
 
-**What the contract fixes:** every value carries `source` (file, page, crop) and `confidence`; anything not found is in `missing`; `job_type` is `commercial`. `fields[]` is derived from the Design Pack and
-never stored separately, so the two can't drift.
+**What it fixes:** every value carries `source` (file, page or cell, optional crop) and `confidence`; anything not found is in `missing`; `job_type` is `commercial`; no extra fields are allowed.
+`fields[]` is derived from the Design Pack and never stored separately, so the two can't drift.
 
 ### 5.1 How my reader's results map
 
@@ -196,20 +195,58 @@ never stored separately, so the two can't drift.
 > **My recommendation to Chip:** Tier 1 values read only by OCR should be `low`, not `medium`. `medium` doesn't block, so a misread system size could reach a quotation unconfirmed when no second document
 > checks it. Until he decides, I follow the contract and rely on the cross-checks.
 
-### 5.2 Provisional field mapping
+### 5.2 Field mapping
 
-| Meaning | PVsyst wording | Excel | Used for |
-| --- | --- | --- | --- |
-| System size, DC. Shown as `system_kw`, unit kWp | "System power", "Pnom total" in kWp or MWp | – | **Price** |
-| System size, AC | "Pnom total" or "Total power" in kWac | – | Shown |
-| Battery energy, kWh | "Stored energy" | Item | **Price** |
-| Module count, make, model, rating | "Nb. of modules", PV module block | BOM row | Cross-check, shown |
-| Inverter count, make, model, rating | "Nb. of units", Inverter block | BOM row | Cross-check, shown |
-| Yearly production, specific production | "Produced Energy", "Specific production" | – | Shown, never priced |
-| P50, P90 | P50–P90 page | – | Shown |
-| Tilt and azimuth | "Tilt/Azimuth", every pair | – | Shown |
-| Grid export limit | "Grid power limit" | – | Shown |
-| Phases and service voltage | Usually not stated | – | Shown. Missing until a document or person says so |
+| Schema field | Tier | PVsyst wording | Excel | Used for |
+| --- | --- | --- | --- | --- |
+| `system_kwp`. Shown as `system_kw`, unit kWp | 1 | "System power", "Pnom total" in kWp or MWp | Title block | **Price** |
+| `module_count` | 1 | "Nb. of modules" | BOM row | Cross-check |
+| `module_make_model` | 1 | "Manufacturer" and "Model" under PV module, joined | BOM row | Shown |
+| `inverter_make_model` | 1 | The same, under Inverter | BOM row | Shown |
+| `inverter_kw_ac`, **per inverter** | 1 | "Unit Nom. Power" in kWac | BOM row | Cross-check |
+| `inverter_count` | 1 | "Nb. of units" under Inverters | BOM row | Cross-check |
+| `annual_yield_kwh` | 1 | "Produced Energy" | Title block | Shown |
+| `specific_yield_kwh_per_kwp` | 1, see 5.3 | "Specific production" | – | Cross-check |
+| `p50_kwh` | 1 when the report has it | P50–P90 page | – | Shown |
+| `designer_name` | 1 | No fixed label known | – | Shown |
+| `module_watts_each` | 2 | "Unit Nom. Power" in Wp | BOM row | Cross-check |
+| `inverters` | 2 | Each Inverter block, when models differ | BOM rows | Shown |
+| `roof_tilt_deg`, `azimuth_deg` | 2 | "Tilt/Azimuth" | – | Shown |
+| `three_phase`, `service_voltage_v`, `string_count`, `shading_notes` | 2 | Usually not stated | – | Shown |
+| `battery_kwh`, `battery_make_model` | Optional | "Stored energy", Battery block | BOM row | **Price** |
+| `site_address`, `city`, `province`, `customer_name` | – | Project name, not reliable | – | From the job form, checked against documents |
+
+**Values with no place in the schema:** P90, performance ratio, grid export limit, and a second roof face, since tilt and azimuth hold one value each. With two or more faces, both are left in `missing` with a flag rather than
+showing only the first.
+
+### 5.3 Where the schema and the contract conflict
+
+Checked by running the schema. **None of these is fixed here. They are Chip's to decide, ideally as v1.1.1 before coding restarts.**
+
+| # | Conflict | Effect if unchanged |
+| --- | --- | --- |
+| 1 | `rate_card_overlap`, `cost_ceiling` and a stale-rate-card flag aren't allowed codes | A required warning makes the pack invalid |
+| 2 | `draft` and `extraction_failed` aren't allowed statuses | Jobs in those states can't return a valid pack |
+| 3 | A line item must have a quantity and a unit price | An unpriced parts list can't be stored without inventing a number |
+| 4 | `source` has no quoted text or file id, and allows no extras | I store both beside the pack to build `fields[]` |
+| 5 | Specific yield is Tier 1 in its own entry but not in the Tier 1 list | Unclear whether a missing value blocks |
+| 6 | `designer_name` is Tier 1, but doesn't affect the price | Many jobs may block until someone types it |
+
+### 5.4 The reference oracle
+
+[`tests/upload/reference_extraction.py`](../tests/upload/reference_extraction.py) is test-only and saved as delivered. **It can't run yet:** it imports `tests/rules/reference_engine.py` and reads `rules/rules_v1.json`, and
+neither is in the repo. Known to Chip: it doesn't emit `job_type`, and its golden set is residential.
+
+| # | Finding | Why it matters |
+| --- | --- | --- |
+| 1 | It looks for "System size (DC):", "Modules: 20 x …" and "Annual production:". Published PVsyst reports print "Pnom total", "Nb. of modules" and "Produced Energy" | Passing it wouldn't show that a real report can be read, and a reader built for real reports would fail it |
+| 2 | It works out the system size again from yearly production and prices that, at $2.75 per watt | The contract prices the designer's `system_kwp` at `per_w_cad` |
+| 3 | Its total has no tax, its battery rate is 900, and it returns the Ontario home rebate paths | The contract adds tax, uses 1300 and bans those paths |
+| 4 | `price_mismatch` blocks the job | The contract flags it for review |
+| 5 | Its approval checklist is an object with other item names | The contract uses an array: `checked_sources`, `checked_province_and_tax`, `understands_approved_data_only` |
+| 6 | Parts-list rows with no price are skipped without a flag | A partial list looks complete |
+
+By its own header, the contract and schema win over the oracle. I build to those, and conformance tests can't gate the work until the oracle is rebuilt.
 
 ## 6. Data model and migration
 
@@ -322,6 +359,10 @@ Provincial tax rates come from the rate card. The default 12% for BC includes PS
 - **Who approved:** each installer has one shared key, so the name is typed, not proven. Individual sign-ins should come before the first paying customer.
 
 ## 9. API
+
+**[`CONTRACT.md`](../CONTRACT.md)** describes the residential rules engine: Ontario home rebate paths, estimates from yearly use, no rate card, no tax. The upload contract names it as the pricing engine, but it
+can't price a commercial job. **Commercial pricing follows contract section 5.** The widget engine on `main` also differs from it, mainly in package name, rules file, unknown cities and withheld savings. Chip decides
+which side changes.
 
 [Contract v2.0.1](upload-to-quote-api.md) is the only definition, and it isn't repeated here. Points for Chip, none of which change my plan to build it as written:
 
@@ -465,8 +506,8 @@ The golden set must be rebuilt for commercial jobs first. The current one is res
 
 | # | What | Who |
 | --- | --- | --- |
-| 1 | `upload/design_pack.schema.json` v1.1.0, with the Tier 1 and Tier 2 lists | Chip |
-| 2 | `CONTRACT.md`, `tests/upload/reference_extraction.py` and the plan that contract section 11 cites | Chip |
+| 1 | Decisions on the six schema conflicts in section 5.3 | Chip |
+| 2 | `tests/rules/reference_engine.py`, `rules/rules_v1.json`, the suite's `conftest.py`, and an oracle and golden set rebuilt for commercial in real PVsyst wording | Chip |
 | 3 | The nine points in section 9, the password field first | Chip |
 | 4 | OCR-only Tier 1 values: `low` instead of `medium`? | Chip |
 | 5 | US$5 per-job ceiling, and 2-year retention | Kurian, through Nova |

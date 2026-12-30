@@ -11,7 +11,8 @@ Full design: [backend-design.md](backend-design.md). Contract: [upload-to-quote-
 
 - [x] One API contract in the repo, v2.0.1
 - [x] Backend design finalized against it
-- [ ] Chip's Design Pack schema v1.1.0 in the repo
+- [x] Chip's Design Pack schema v1.1.0 in the repo
+- [ ] Chip decides the schema conflicts in design section 5.3
 - [ ] Nova confirms the design set
 
 ## Build order
@@ -32,7 +33,7 @@ Parked code from `wip/upload-to-quote-backend` is reused only where it fits the 
 
 | Who | What |
 | --- | --- |
-| Chip | The schema, the reference extractor, `CONTRACT.md`, a commercial golden set, and answers to the nine points in design section 9 |
+| Chip | Schema decisions (design 5.3), answers to the nine points in design section 9, `reference_engine.py`, `rules_v1.json`, and an oracle and golden set rebuilt for commercial in real PVsyst wording |
 | GPT | The changes in contract section 8 |
 | Linda | 10 real PVsyst reports with the installers' own final prices, client details removed |
 | Kurian, through Nova | Cost ceiling, retention, email provider, public or private repo |
