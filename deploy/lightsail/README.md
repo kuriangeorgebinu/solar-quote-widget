@@ -5,8 +5,8 @@ the monthly cost through Nova. No payment method is added; his existing AWS acco
 
 ## Proposed size (awaiting approval)
 
-> **Update, 2026-12-30:** upload-to-quote adds a virus scanner that needs about 3 GB of memory by itself. The proposal is now the **4 GB instance at US$24 a month**
-> and a 100 GB bucket at US$3, plus snapshots: about US$30 to 31, before tax. The 2 GB figures below cover the widget backend alone. See [the design](../../docs/backend-design.md#14-deployment-impact).
+> **On hold, 2026-12-30:** Kurian wants the app ready before any deployment work. The figures below cover the widget backend alone and are not a current proposal. See
+> [the Lightsail plan](../lightsail-plan.md).
 
 | Item | Size | US$ a month |
 | --- | --- | --- |
