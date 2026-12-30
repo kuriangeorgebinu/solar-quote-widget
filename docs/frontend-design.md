@@ -225,3 +225,25 @@ A single self-contained, framework-free HTML file (279 lines, 35.9 KB, commit `7
 - [ ] Commercial retarget applied throughout — complete.
 
 No more feature code until Nova confirms this set.
+## 11. Design updates — Dec 30, 2026 (Nova) — design only, not yet implemented
+
+### 11.1 Remove control per worksheet row (review screen)
+
+- Every row of the draft worksheet (§4.2) gets a Remove control, using the same pattern as the file-row Remove on the upload screen (§4.1): a ghost button labelled "Remove", placed at the end of the row.
+- On click, the frontend sends `PATCH /api/v1/upload-jobs/{job_id}/items` with `{ item_id, remove: true }` and renders the draft the server returns — updated items, subtotal, tax, total and margin.
+- No confirm dialog, consistent with file removal on the upload screen. The removal is written to the audit trail ("Removed line item: <label>").
+- Removal is refused once the job is approved: after approval the worksheet is read-only and the Remove controls are not shown. The server must also refuse removal on an approved job.
+- If the removed row was the last line, the worksheet shows its empty state and the totals show $0 until a line is added again; approval stays blocked until the draft is complete.
+
+### 11.2 Battery-line display rule (review screen)
+
+- When the flag `battery_capacity_missing` is open, it is shown in the flags list on the review screen (alongside the warnings in §4.2) with its source: the file, the page, and the snippet of the "Stored energy" line it came from.
+- The battery is also shown as an unpriced worksheet line: make/model when known, capacity blank, price blank, amount blank — with the prompt "Enter the nameplate kWh or remove this row."
+- The installer closes the flag in one of two ways: enter the nameplate kWh, which prices the line from the rate card's `battery_cad_per_kwh`, or remove the row with the Remove control in §11.1.
+- Approval is refused while the flag is open: the Approve button stays disabled with the reason shown, and the server must refuse approval while `battery_capacity_missing` is open.
+- Both rules in this section are design only. They are not yet implemented in `upload-to-quote/index.html` (see §7); implementation waits for Nova's confirmation of the design set.
+
+Checklist for this update:
+
+- [ ] Worksheet row Remove control (§11.1) — specified.
+- [ ] Battery-line display rule (§11.2) — specified.
