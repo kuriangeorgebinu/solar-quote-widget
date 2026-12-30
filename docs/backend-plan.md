@@ -11,7 +11,8 @@ Full design: [backend-design.md](backend-design.md). Contract: [upload-to-quote-
 
 - [x] One API contract in the repo, v2.0.3
 - [x] The nine points in design section 9 answered, and v2.0.2 approved by Nova
-- [x] The reference oracle runs, with its engine and rules file in the repo
+- [x] Reference oracle 0.2.0 in the repo, pricing from contract section 5
+- [ ] Open oracle findings in design section 5.4
 - [x] Backend design finalized against it
 - [x] Chip's Design Pack schema v1.1.1 in the repo
 - [x] The schema conflicts in design section 5.3 settled

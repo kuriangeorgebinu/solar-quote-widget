@@ -8,6 +8,24 @@ Claude's extractor when SOLAR_EXTRACTION_IMPL=claude. If oracle and production
 ever disagree, the contract (docs/upload-to-quote-api.md + the Design Pack
 schema) wins.
 
+Decisions applied here (docs/chip-schema-conflicts.md, Dec 30, 2026):
+- The contract and schema overrule the oracle. The oracle prices commercial
+  packs from contract section 5 only: the designer's system_kwp at per_w_cad,
+  battery nameplate kWh at battery_cad_per_kwh, flat lines, then provincial tax.
+  It never recomputes system size from production and never uses the residential
+  widget engine (reference_engine / rules/rules_v1.json) — that engine and its
+  rule file belong to the widget, not the upload module.
+- PVsyst reports are read by their real printed labels (design section 5.2):
+  "Pnom total", "Nb. of modules", "Manufacturer"/"Model", "Unit Nom. Power",
+  "Nb. of units", "Produced Energy", "Specific production", P50, "Tilt"/"Azimuth",
+  and the Battery block's nameplate capacity. "Stored energy" (usable energy)
+  is never read as battery_kwh.
+- price_mismatch is a flag for review, never a block. Parts-list rows without
+  a price are stored with nulls and flagged unpriced_line_item, never skipped
+  silently. Approval uses the contract checklist array.
+- The pack carries job_type "commercial" and rule_version = the contract
+  version that priced it.
+
 What the oracle does — and does NOT do:
 - Deterministic text-layer extraction for PVsyst PDFs and Excel (the plan's
   "deterministic first" rule). No LLM anywhere in this file.
@@ -25,23 +43,31 @@ The installer enters the job address on the upload form. That is the source
 of truth for site_address / province / city; every document's address is
 cross-checked against it. A document for a different address refuses the pack.
 """
-import json
 import re
-import sys
 from pathlib import Path
 
 import pdfplumber
 from openpyxl import load_workbook
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "rules"))
-from reference_engine import estimate as engine_estimate  # noqa: E402
-from reference_engine import load_rules  # noqa: E402
+EXTRACTION_VERSION = "reference-0.2.0"
+CONTRACT_VERSION = "2.0.2"  # the API contract version that prices commercial packs
+AS_OF = "2026-12-30"  # the oracle's fixed "today", so the review_by check is deterministic
 
-EXTRACTION_VERSION = "reference-0.1.0"
-RULES_PATH = Path(__file__).parent.parent.parent / "rules" / "rules_v1.json"
-AS_OF = "2026-12-30"  # fixed, so the ENMAX rate is deterministic (12.06c)
+# Default rate card: contract section 5. review_by is 90 days after effective_from.
+DEFAULT_RATE_CARD = {
+    "version": 1, "effective_from": "2026-12-30", "review_by": "2027-03-30",
+    "per_w_cad": 2.00, "battery_cad_per_kwh": 1300,
+    "inverter_flat_cad": 0, "labour_flat_cad": 0, "permits_flat_cad": 0,
+    "tax": {"ON": 0.13, "AB": 0.05, "BC": 0.12}, "currency": "CAD",
+}
+
+# Contract approval checklist (array of strings, contract section 2).
+APPROVAL_CHECKLIST = ["checked_sources", "checked_province_and_tax",
+                      "understands_approved_data_only"]
 
 # Document-derived Tier 1 fields. A missing one blocks the quote.
+# designer_name is Tier 2 (shown, never blocking) and specific_yield_kwh_per_kwp
+# is Tier 1 for accuracy but derived, so neither is in this list.
 REQUIRED_FIELDS = ["system_kwp", "module_count", "module_make_model",
                    "inverter_make_model", "inverter_kw_ac", "annual_yield_kwh"]
 
@@ -61,8 +87,24 @@ def _valued(value, source, confidence):
     return {"value": value, "source": source, "confidence": confidence}
 
 
-def _src(filename, page):
-    return {"file": filename, "page": page}
+def _src(filename, page, snippet=None):
+    src = {"file": filename, "page": page}
+    if snippet is not None:
+        src["snippet"] = str(snippet).strip()[:200]
+    return src
+
+
+def _add_flag(pack, code, message, fields=None):
+    """Append a flag unless the identical one is already there (a draft
+    rebuild must not duplicate flags)."""
+    for existing in pack["flags"]:
+        if existing["code"] == code and existing["message"] == message:
+            return
+    pack["flags"].append({"code": code, "message": message, "fields": fields or []})
+
+
+def _num(text):
+    return float(str(text).replace(",", ""))
 
 
 def parse_address(address):
@@ -96,7 +138,8 @@ def classify_file(path):
         # word "PVsyst" alone does not make a file a PVsyst report.
         if "SINGLE LINE DIAGRAM" in text:
             return "sld"
-        if "PVsyst" in text and "System summary" in text:
+        if "PVsyst" in text and ("Pnom total" in text or "Produced Energy" in text
+                                 or "Nb. of modules" in text):
             return "pvsyst"
         if "Summer Special" in text or "Go solar with the team" in text:
             return "marketing"
@@ -104,59 +147,139 @@ def classify_file(path):
     return "other"
 
 
-# ---------------------------------------------------------------- per-type extraction
+def _split_sections(text):
+    """Split report text into sections by standalone header lines. Returns
+    {section: text}. Lines before any header go to "other"."""
+    sections = {"other": []}
+    current = "other"
+    for line in text.splitlines():
+        head = line.strip().lower()
+        if re.match(r"^(pv module|pv array)\s*:?\s*$", head):
+            current = "pv module"
+            sections.setdefault(current, [])
+            continue
+        if re.match(r"^inverters?\s*:?\s*$", head):
+            current = "inverter"
+            sections.setdefault(current, [])
+            continue
+        if re.match(r"^battery\s*:?\s*$", head):
+            current = "battery"
+            sections.setdefault(current, [])
+            continue
+        sections[current].append(line)
+    return {k: "\n".join(v) for k, v in sections.items()}
+
+
+def _first_line(pattern, text):
+    """First match of pattern on any line; returns the match or None."""
+    for line in text.splitlines():
+        m = re.search(pattern, line)
+        if m:
+            return m
+    return None
+
+
 def extract_pvsyst(path):
-    """Deterministic text-layer extraction from a PVsyst report PDF."""
+    """Deterministic text-layer extraction from a PVsyst report PDF, using the
+    report's real printed labels (design section 5.2). Manufacturer / Model /
+    Unit Nom. Power appear in both the PV module and Inverter blocks, so those
+    are read section-scoped. Battery is the block's nameplate capacity —
+    "Stored energy" (usable energy) is never read as battery_kwh."""
     name = Path(path).name
     out = {}
     with pdfplumber.open(str(path)) as pdf:
         for i, page in enumerate(pdf.pages, start=1):
             text = page.extract_text() or ""
             src = _src(name, i)
-            m = re.search(r"System size \(DC\):\s*([\d.]+)\s*kWp", text)
+            sections = _split_sections(text)
+            module = sections.get("pv module", "")
+            inverter = sections.get("inverter", "")
+            battery = sections.get("battery", "")
+
+            m = re.search(r"Pnom total\s*:?\s*([\d,]+(?:\.\d+)?)\s*(kWp|MWp)", text)
+            if not m:
+                m = re.search(r"System power\s*:?\s*([\d,]+(?:\.\d+)?)\s*(kWp|MWp)", text)
             if m:
-                out["system_kwp"] = _valued(float(m.group(1)), src, "high")
-            m = re.search(r"Modules:\s*(\d+)\s*x\s*(.+?)\s*\((\d+)\s*W\)", text)
+                val = _num(m.group(1))
+                if m.group(2) == "MWp":
+                    val *= 1000
+                out["system_kwp"] = _valued(val, _src(name, i, m.group(0)), "high")
+
+            m = _first_line(r"Nb\. of modules\s*:?\s*(\d+)", module)
             if m:
-                out["module_count"] = _valued(int(m.group(1)), src, "high")
-                out["module_make_model"] = _valued(m.group(2).strip(), src, "high")
-                out["module_watts_each"] = _valued(int(m.group(3)), src, "high")
-            m = re.search(r"Inverter:\s*(.+?)\s*\(([\d.]+)\s*kW AC\)", text)
+                out["module_count"] = _valued(int(m.group(1)), _src(name, i, m.group(0)), "high")
+            maker = _first_line(r"Manufacturer\s*:?\s*(.+)", module)
+            model = _first_line(r"Model\s*:?\s*(.+)", module)
+            if maker and model:
+                out["module_make_model"] = _valued(
+                    f"{maker.group(1).strip()} {model.group(1).strip()}",
+                    _src(name, i, f"{maker.group(0)} / {model.group(0)}"), "high")
+            m = _first_line(r"Unit Nom\. Power\s*:?\s*([\d,]+(?:\.\d+)?)\s*Wp", module)
             if m:
-                out["inverter_make_model"] = _valued(m.group(1).strip(), src, "high")
-                out["inverter_kw_ac"] = _valued(float(m.group(2)), src, "high")
-            m = re.search(r"Annual production:\s*([\d,]+)\s*kWh", text)
+                out["module_watts_each"] = _valued(int(_num(m.group(1))), _src(name, i, m.group(0)), "high")
+
+            maker = _first_line(r"Manufacturer\s*:?\s*(.+)", inverter)
+            model = _first_line(r"Model\s*:?\s*(.+)", inverter)
+            if maker and model:
+                out["inverter_make_model"] = _valued(
+                    f"{maker.group(1).strip()} {model.group(1).strip()}",
+                    _src(name, i, f"{maker.group(0)} / {model.group(0)}"), "high")
+            m = _first_line(r"Unit Nom\. Power\s*:?\s*([\d,]+(?:\.\d+)?)\s*kWac", inverter)
             if m:
-                out["annual_yield_kwh"] = _valued(int(m.group(1).replace(",", "")), src, "high")
-            m = re.search(r"Specific yield:\s*([\d,]+)\s*kWh/kWp", text)
+                out["inverter_kw_ac"] = _valued(_num(m.group(1)), _src(name, i, m.group(0)), "high")
+            m = _first_line(r"Nb\. of units\s*:?\s*(\d+)", inverter)
             if m:
-                out["specific_yield_kwh_per_kwp"] = _valued(int(m.group(1).replace(",", "")), src, "high")
-            m = re.search(r"P50:\s*([\d,]+)\s*kWh", text)
+                out["inverter_count"] = _valued(int(m.group(1)), _src(name, i, m.group(0)), "high")
+
+            m = re.search(r"Produced Energy\s*:?\s*([\d,]+)\s*kWh", text)
             if m:
-                out["p50_kwh"] = _valued(int(m.group(1).replace(",", "")), src, "high")
-            m = re.search(r"Tilt:\s*(\d+)\s*deg", text)
+                out["annual_yield_kwh"] = _valued(int(_num(m.group(1))), _src(name, i, m.group(0)), "high")
+            m = re.search(r"Specific production\s*:?\s*([\d,]+)\s*kWh/kWp", text)
             if m:
-                out["roof_tilt_deg"] = _valued(int(m.group(1)), src, "high")
-            m = re.search(r"Azimuth:\s*(\d+)\s*deg", text)
+                out["specific_yield_kwh_per_kwp"] = _valued(int(_num(m.group(1))), _src(name, i, m.group(0)), "high")
+            m = re.search(r"\bP50\b\s*:?\s*([\d,]+)\s*kWh", text)
             if m:
-                out["azimuth_deg"] = _valued(int(m.group(1)), src, "high")
-            m = re.search(r"Battery:\s*(.+?)\s*\((\d+)\s*kWh\)", text)
+                out["p50_kwh"] = _valued(int(_num(m.group(1))), _src(name, i, m.group(0)), "high")
+
+            m = re.search(r"Tilt\s*/\s*Azimuth\s*:?\s*(\d+)\s*[^\d]+(\d+)", text)
             if m:
-                out["battery_make_model"] = _valued(m.group(1).strip(), src, "high")
-                out["battery_kwh"] = _valued(int(m.group(2)), src, "high")
+                out["roof_tilt_deg"] = _valued(int(m.group(1)), _src(name, i, m.group(0)), "high")
+                out["azimuth_deg"] = _valued(int(m.group(2)), _src(name, i, m.group(0)), "high")
+            else:
+                m = re.search(r"Tilt\s*:?\s*(\d+)\s*deg", text)
+                if m:
+                    out["roof_tilt_deg"] = _valued(int(m.group(1)), _src(name, i, m.group(0)), "high")
+                m = re.search(r"Azimuth\s*:?\s*(\d+)\s*deg", text)
+                if m:
+                    out["azimuth_deg"] = _valued(int(m.group(1)), _src(name, i, m.group(0)), "high")
+
+            maker = _first_line(r"Manufacturer\s*:?\s*(.+)", battery)
+            model = _first_line(r"Model\s*:?\s*(.+)", battery)
+            if maker and model:
+                out["battery_make_model"] = _valued(
+                    f"{maker.group(1).strip()} {model.group(1).strip()}",
+                    _src(name, i, f"{maker.group(0)} / {model.group(0)}"), "high")
+            # Nameplate capacity only. "Stored energy" is usable energy and
+            # must never be read as battery_kwh.
+            m = _first_line(r"(?:Nominal capacity|Capacity)\s*:?\s*([\d,]+)\s*kWh", battery)
+            if m:
+                out["battery_kwh"] = _valued(int(_num(m.group(1))), _src(name, i, m.group(0)), "high")
+
             m = re.search(r"Project:\s*(.+)", text)
             if m:
-                out["site_address"] = _valued(m.group(1).strip(), src, "high")
+                out["site_address"] = _valued(m.group(1).strip(), _src(name, i, m.group(0)), "high")
     return out
 
 
 def extract_excel(path):
     """Deterministic openpyxl parse. Detects layout A (Item/Qty/Unit Price) and
-    layout B (Description/Quantity/Rate). Never silently guesses a column."""
+    layout B (Description/Quantity/Rate). Never silently guesses a column.
+    Returns (fields, line_items, unpriced): rows without a price are stored
+    with nulls and listed in unpriced — never skipped silently."""
     name = Path(path).name
     wb = load_workbook(str(path), data_only=True)
     ws = wb.active
-    out, items = {}, []
+    out, items, unpriced = {}, [], []
     src = _src(name, ws.title)
     for row in ws.iter_rows(values_only=True):
         cells = [c for c in row if c is not None]
@@ -165,18 +288,18 @@ def extract_excel(path):
         line = " ".join(str(c) for c in cells)
         m = re.search(r"System size \(kWp\):\s*([\d.]+)", line)
         if m:
-            out["system_kwp"] = _valued(float(m.group(1)), src, "high")
+            out["system_kwp"] = _valued(float(m.group(1)), _src(name, ws.title, line), "high")
         m = re.search(r"Modules:\s*(\d+)\s*x\s*(.+)", line)
         if m:
-            out["module_count"] = _valued(int(m.group(1)), src, "high")
-            out["module_make_model"] = _valued(m.group(2).strip(), src, "high")
+            out["module_count"] = _valued(int(m.group(1)), _src(name, ws.title, line), "high")
+            out["module_make_model"] = _valued(m.group(2).strip(), _src(name, ws.title, line), "high")
         m = re.search(r"Inverter:\s*(.+?)\s*\(([\d.]+)\s*kW AC\)", line)
         if m:
-            out["inverter_make_model"] = _valued(m.group(1).strip(), src, "high")
-            out["inverter_kw_ac"] = _valued(float(m.group(2)), src, "high")
+            out["inverter_make_model"] = _valued(m.group(1).strip(), _src(name, ws.title, line), "high")
+            out["inverter_kw_ac"] = _valued(float(m.group(2)), _src(name, ws.title, line), "high")
         m = re.search(r"Annual yield \(kWh\):\s*([\d,]+)", line)
         if m:
-            out["annual_yield_kwh"] = _valued(int(m.group(1).replace(",", "")), src, "high")
+            out["annual_yield_kwh"] = _valued(int(m.group(1).replace(",", "")), _src(name, ws.title, line), "high")
     # Header row: find which layout this sheet uses, then read the table.
     headers = None
     for row in ws.iter_rows(values_only=True):
@@ -204,6 +327,12 @@ def extract_excel(path):
         else:
             description, qty, price, ext = vals[0], vals[1], vals[2], vals[3]
         if qty is None or price is None:
+            unpriced.append(str(description))
+            items.append({"description": str(description),
+                          "quantity": (float(qty) if qty is not None else None),
+                          "unit_price_cad": (float(price) if price is not None else None),
+                          "extended_cad": None,
+                          "source": src, "confidence": "high"})
             continue
         items.append({"description": str(description), "quantity": float(qty),
                       "unit_price_cad": float(price),
@@ -223,7 +352,7 @@ def extract_excel(path):
         m = re.match(r"Inverter - (.+)", it["description"])
         if m:
             out["inverter_make_model"] = _valued(m.group(1), src, "high")
-    return out, items
+    return out, items, unpriced
 
 
 def extract_sld(path):
@@ -238,23 +367,23 @@ def extract_sld(path):
             src = _src(name, i)
             m = re.search(r"PV array:\s*(\d+)\s*x\s*(.+?)\s+(\d+)\s*W modules\s*\(([\d.]+)\s*kWp\)", text)
             if m:
-                out["module_count"] = _valued(int(m.group(1)), src, "medium")
-                out["module_make_model"] = _valued(m.group(2).strip(), src, "medium")
-                out["module_watts_each"] = _valued(int(m.group(3)), src, "medium")
-                out["system_kwp"] = _valued(float(m.group(4)), src, "medium")
+                out["module_count"] = _valued(int(m.group(1)), _src(name, i, m.group(0)), "medium")
+                out["module_make_model"] = _valued(m.group(2).strip(), _src(name, i, m.group(0)), "medium")
+                out["module_watts_each"] = _valued(int(m.group(3)), _src(name, i, m.group(0)), "medium")
+                out["system_kwp"] = _valued(float(m.group(4)), _src(name, i, m.group(0)), "medium")
             m = re.search(r"Strings:\s*(.+)", text)
             if m:
-                out["string_count"] = _valued(m.group(1).strip(), src, "medium")
+                out["string_count"] = _valued(m.group(1).strip(), _src(name, i, m.group(0)), "medium")
             m = re.search(r"Inverter:\s*INV-\d+\s*(.+?),\s*([\d.]+)\s*kW AC", text)
             if m:
-                out["inverter_make_model"] = _valued(m.group(1).strip(), src, "medium")
-                out["inverter_kw_ac"] = _valued(float(m.group(2)), src, "medium")
+                out["inverter_make_model"] = _valued(m.group(1).strip(), _src(name, i, m.group(0)), "medium")
+                out["inverter_kw_ac"] = _valued(float(m.group(2)), _src(name, i, m.group(0)), "medium")
             m = re.search(r"PVsyst annual production:\s*([\d,]+)\s*kWh", text)
             if m:
-                out["annual_yield_kwh"] = _valued(int(m.group(1).replace(",", "")), src, "medium")
+                out["annual_yield_kwh"] = _valued(int(m.group(1).replace(",", "")), _src(name, i, m.group(0)), "medium")
             m = re.search(r"Project:\s*(.+)", text)
             if m:
-                out["site_address"] = _valued(m.group(1).strip(), src, "medium")
+                out["site_address"] = _valued(m.group(1).strip(), _src(name, i, m.group(0)), "medium")
     return out
 
 
@@ -289,7 +418,7 @@ def _merge(fields, new, flags):
 
 def extract_pack(pack_dir, job_address, tenant_id="00000000-0000-0000-0000-000000000000"):
     """Run the whole intake pipeline on one pack directory. Returns the
-    canonical Design Pack dict (upload/design_pack.schema.json)."""
+    canonical Design Pack dict (upload/design_pack.schema.json v1.1.1)."""
     pack_dir = Path(pack_dir)
     fields, line_items, flags = {}, [], []
     files = sorted(p for p in pack_dir.iterdir()
@@ -305,9 +434,13 @@ def extract_pack(pack_dir, job_address, tenant_id="00000000-0000-0000-0000-00000
         if kind == "pvsyst":
             _merge(fields, extract_pvsyst(p), flags)
         elif kind == "excel":
-            new, items = extract_excel(p)
+            new, items, unpriced = extract_excel(p)
             _merge(fields, new, flags)
             line_items.extend(items)
+            for desc in unpriced:
+                flags.append({"code": "unpriced_line_item",
+                              "message": f"{p.name}: line item without a price: {desc}",
+                              "fields": []})
         elif kind == "sld":
             _merge(fields, extract_sld(p), flags)
         elif kind == "marketing":
@@ -321,6 +454,18 @@ def extract_pack(pack_dir, job_address, tenant_id="00000000-0000-0000-0000-00000
             flags.append({"code": "low_confidence",
                           "message": f"{p.name}: unrecognised document type",
                           "fields": []})
+    # Specific yield: Tier 1 for accuracy, derived when not printed. A printed
+    # value disagreeing with annual yield / system size by more than 5% flags
+    # yield_mismatch; a missing value never blocks.
+    if ("specific_yield_kwh_per_kwp" in fields and "system_kwp" in fields
+            and "annual_yield_kwh" in fields):
+        printed = fields["specific_yield_kwh_per_kwp"]["value"]
+        derived = fields["annual_yield_kwh"]["value"] / fields["system_kwp"]["value"]
+        if derived and abs(printed - derived) / derived > 0.05:
+            flags.append({"code": "yield_mismatch",
+                          "message": "specific_yield_kwh_per_kwp: printed "
+                                     f"{printed} vs derived {derived:.0f} from annual yield / system size",
+                          "fields": ["specific_yield_kwh_per_kwp"]})
     # Address cross-check FIRST, while the document addresses are still in
     # `fields`: a document for a different address refuses the pack. The
     # upload form is then the source of truth for the job address.
@@ -345,72 +490,103 @@ def extract_pack(pack_dir, job_address, tenant_id="00000000-0000-0000-0000-00000
         status = "blocked"
     elif missing or "count_mismatch" in codes or "yield_mismatch" in codes:
         status = "blocked"
+    elif "unpriced_line_item" in codes:
+        status = "needs_review"
     else:
         status = "ready"
     return {"pack_id": "00000000-0000-0000-0000-000000000000",
             "tenant_id": tenant_id, "extraction_version": EXTRACTION_VERSION,
-            "rule_version": "1.0.0", "fields": fields, "missing": missing,
+            "rule_version": CONTRACT_VERSION, "job_type": "commercial",
+            "fields": fields, "missing": missing,
             "flags": flags, "status": status,
             "line_items": line_items}
 
 
 # ---------------------------------------------------------------- pricing + draft quote
-def build_draft_quote(pack, rules=None, rate_card=None):
-    """Price a Design Pack with the deterministic rules engine + rate card.
-    Returns None when the pack is blocked (no quote is ever produced for a
-    blocked pack). The draft is always labelled DRAFT and needs approval."""
+def build_draft_quote(pack, rate_card=None):
+    """Price a Design Pack with contract section 5: the designer's system_kwp
+    at per_w_cad, battery nameplate kWh at battery_cad_per_kwh, flat lines,
+    then provincial tax. Cost only — no incentive paths at MVP. Returns None
+    when the pack is blocked (no quote is ever produced for a blocked pack).
+    The draft is always labelled DRAFT and needs approval. price_mismatch is
+    a flag for review, never a block."""
     if pack["status"] == "blocked":
         return None
-    rules = rules or load_rules(RULES_PATH)
-    rate_card = rate_card or {"cost_per_watt_cad": 2.75, "battery_cad_per_kwh": 900,
-                              "fixed_fees_cad": 0, "version": 1}
+    rate_card = rate_card or DEFAULT_RATE_CARD
     f = {k: v["value"] for k, v in pack["fields"].items()}
-    est = engine_estimate({"province": f["province"], "city": f["city"],
-                           "annual_kwh": f["annual_yield_kwh"],
-                           "cost_per_watt_cad": rate_card["cost_per_watt_cad"],
-                           "as_of": AS_OF}, rules)
-    total = est.cost_cad
+    system_kwp = f["system_kwp"]
+    system_cost = round(system_kwp * 1000 * rate_card["per_w_cad"], 2)
     battery_cad = 0.0
     if "battery_kwh" in f:
         battery_cad = round(float(f["battery_kwh"]) * rate_card["battery_cad_per_kwh"], 2)
-        total = round(total + battery_cad, 2)
-    total = round(total + rate_card.get("fixed_fees_cad", 0), 2)
-    warnings = list(est.warnings)
-    # BOM cross-check: the BOM extended total must agree with the $/W total.
-    bom_total = round(sum(i["extended_cad"] for i in pack["line_items"]), 2) \
-        if pack["line_items"] else None
-    if bom_total is not None and abs(bom_total - total) / total > 0.05:
-        pack["flags"].append({"code": "price_mismatch",
-                              "message": f"BOM total ${bom_total:,.2f} vs $/W total "
-                                         f"${total:,.2f} — over 5% apart",
-                              "fields": []})
-        pack["status"] = "blocked"
-        return None
+    flat_cad = round(rate_card.get("inverter_flat_cad", 0)
+                     + rate_card.get("labour_flat_cad", 0)
+                     + rate_card.get("permits_flat_cad", 0), 2)
+    subtotal = round(system_cost + battery_cad + flat_cad, 2)
+    tax_rate = rate_card["tax"][PROVINCE_CODE[f["province"]]]
+    tax_cad = round(subtotal * tax_rate, 2)
+    total = round(subtotal + tax_cad, 2)
+    warnings = []
+    if flat_cad:
+        _add_flag(pack, "rate_card_overlap",
+                  "Flat lines are set — confirm per_w_cad excludes inverter / labour / permits.")
+        warnings.append("Flat lines are set — confirm per_w_cad excludes inverter / labour / permits.")
+    review_by = rate_card.get("review_by")
+    if not review_by or AS_OF > review_by:
+        _add_flag(pack, "stale_rate_card",
+                  f"Rate card version {rate_card.get('version', '?')} is past its review date "
+                  f"({review_by or 'none set'}).")
+        warnings.append("Rate card is past its review date.")
+    # BOM cross-check: the BOM extended total must agree with the comparable
+    # subtotal (system + flats, plus battery only when the BOM carries a
+    # battery row). A gap over 5% flags price_mismatch for review — it never
+    # blocks. When any row is unpriced the BOM total is partial, so the
+    # cross-check does not run; the unpriced_line_item flags already cover it.
+    priced = [i for i in pack["line_items"] if i.get("extended_cad") is not None]
+    unpriced = [i for i in pack["line_items"] if i.get("extended_cad") is None]
+    bom_total = round(sum(i["extended_cad"] for i in priced), 2) if priced else None
+    if not unpriced and bom_total is not None:
+        bom_has_battery = any(i["description"].startswith("Battery") for i in priced)
+        comparable = subtotal if bom_has_battery else round(system_cost + flat_cad, 2)
+        if comparable and abs(bom_total - comparable) / comparable > 0.05:
+            _add_flag(pack, "price_mismatch",
+                      f"BOM total ${bom_total:,.2f} vs quote subtotal "
+                      f"${comparable:,.2f} — over 5% apart")
+            warnings.append("BOM total is over 5% from the quote subtotal.")
     return {"status": "draft", "label": "DRAFT — installer review required",
-            "total_cad": total, "system_cost_cad": est.cost_cad,
-            "battery_cad": battery_cad, "bom_total_cad": bom_total,
-            "system_kw": est.system_kw, "rule_version": est.rule_version,
+            "total_cad": total, "subtotal_cad": subtotal, "tax_cad": tax_cad,
+            "system_cost_cad": system_cost, "battery_cad": battery_cad,
+            "flat_cad": flat_cad, "bom_total_cad": bom_total,
+            "system_kw": system_kwp, "rule_version": CONTRACT_VERSION,
             "extraction_version": pack["extraction_version"],
             "rate_card_version": rate_card.get("version", 1),
-            "paths": est.paths, "provisional": est.provisional,
             "warnings": warnings}
 
 
 def approve(draft, pack, approver_name, checklist):
-    """Named-approver sign-off. Fails while the pack is blocked, any Tier 1
-    field is missing, or the checklist is incomplete. Nothing blocked can be
-    approved; there is no override."""
+    """Named-approver sign-off, contract section 2. Fails while the pack is
+    blocked, any Tier 1 field is missing, any low-confidence field is
+    unconfirmed, any line item is unpriced, the checklist is incomplete, or
+    the approver name is missing. Nothing blocked can be approved; there is
+    no override. checklist is the contract array of strings."""
     if draft is None:
         raise ApprovalBlocked("no draft quote exists for this pack")
     if pack["status"] == "blocked":
         raise ApprovalBlocked("pack is blocked — resolve the flags first")
     if pack["missing"]:
         raise ApprovalBlocked(f"missing Tier 1 fields: {pack['missing']}")
-    for item in ("reviewed_values", "checked_sources", "confirmed_price"):
-        if not checklist.get(item):
-            raise ApprovalBlocked(f"checklist incomplete: {item} not confirmed")
+    for field, val in pack["fields"].items():
+        if val.get("confidence") == "low":
+            raise ApprovalBlocked(f"low-confidence field unconfirmed: {field}")
+    if any(fl.get("code") == "unpriced_line_item" for fl in pack.get("flags", [])):
+        raise ApprovalBlocked("unpriced line items: price or remove them first")
     if not approver_name:
         raise ApprovalBlocked("approver name is required")
+    if not isinstance(checklist, (list, tuple)):
+        raise ApprovalBlocked("checklist must be the contract array of strings")
+    for item in APPROVAL_CHECKLIST:
+        if item not in checklist:
+            raise ApprovalBlocked(f"checklist incomplete: {item} not confirmed")
     return {"status": "approved", "approver": approver_name,
             "total_cad": draft["total_cad"],
             "rule_version": draft["rule_version"],

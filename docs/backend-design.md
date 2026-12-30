@@ -235,31 +235,29 @@ All seven conflicts I raised are settled in schema v1.1.1. The reasons are in [c
 
 ### 5.4 The reference oracle
 
-[`tests/upload/reference_extraction.py`](../tests/upload/reference_extraction.py) is test-only. It uses [`tests/rules/reference_engine.py`](../tests/rules/reference_engine.py) and [`rules/rules_v1.json`](../rules/rules_v1.json).
-All three are saved as delivered. **It now runs.** Known to Chip: it doesn't emit `job_type`, and its golden set is residential.
+[`tests/upload/reference_extraction.py`](../tests/upload/reference_extraction.py), now reference-0.2.0, is test-only and saved as delivered. It prices from contract section 5 and no longer uses the residential engine. The
+reasons are in [chip-schema-conflicts.md](chip-schema-conflicts.md).
 
-I ran it unmodified on made-up documents for one 150 kWp design producing 187,200 kWh a year. Before tax, the contract's default price is $300,000.
+I ran it unmodified on 18 made-up packs for a 150 kWp design. **None is a real PVsyst report.**
 
-| Test | Result |
-| --- | --- |
-| Calgary, report only | $398,760.65, on a recalculated 145.0 kWp |
-| The same design in Toronto | $442,648.32, on a recalculated 161.0 kWp, marked provisional |
-| Calgary, with a $300,000 parts list | `price_mismatch`. Blocked, no draft |
-| Report using real PVsyst labels | All six required values missing. Blocked |
-| Parts list with other column headings | Stops with an error, so the whole job fails |
-| Every pack against the schema | Fails, only because `job_type` is missing |
+**Works as decided:** Calgary is $315,000 and Toronto $339,000 with tax, on the designer's own system size. `price_mismatch`, `rate_card_overlap` and `stale_rate_card` warn without blocking. A row with no price sets
+`needs_review` and refuses approval. The checklist rules hold. All 17 packs it finished pass schema v1.1.1.
 
-| # | Finding | Why it matters |
+**Still open, for Chip.** My extractor won't copy these:
+
+| # | Finding | Result in the run |
 | --- | --- | --- |
-| 1 | It looks for "System size (DC):", "Modules: 20 x …" and "Annual production:". Published PVsyst reports print "Pnom total", "Nb. of modules" and "Produced Energy" | Passing it wouldn't show that a real report can be read, and a reader built for real reports would fail it |
-| 2 | It works out the system size again from yearly production and prices that, at $2.75 per watt | The contract prices the designer's `system_kwp` at `per_w_cad` |
-| 3 | Its total has no tax and its battery rate is 900. It would return the Ontario home rebate paths, but doesn't today because the only Ontario city, Toronto, is unverified | The contract adds tax, uses 1300 and bans those paths |
-| 4 | `price_mismatch` blocks the job | The contract flags it for review |
-| 5 | Its approval checklist is an object with other item names | The contract uses an array: `checked_sources`, `checked_province_and_tax`, `understands_approved_data_only` |
-| 6 | Parts-list rows with no price are skipped without a flag | A partial list looks complete |
+| 1 | A battery whose report gives only "Stored energy" is left out of the price with no flag | `ready` at $315,000, battery missing |
+| 2 | Published PVsyst reports print the PV module and Inverter blocks side by side. The oracle needs each heading alone on a line | Blocked: module and inverter values missing |
+| 3 | Yearly production in MWh, or with decimals, isn't read | Blocked: yield missing |
+| 4 | "Parkway" and "Pkwy" count as different addresses | Whole job refused |
+| 5 | A parts list with other column headings raises an error | Whole job fails |
+| 6 | A missing `inverter_count` isn't reported, though the schema makes it Tier 1 | `ready` |
+| 7 | The minus sign on azimuth is dropped, so east becomes west | -45 read as 45 |
+| 8 | A missing specific yield isn't worked out | Left empty |
+| 9 | `rule_version` says 2.0.2. The contract is 2.0.3 | – |
 
-**Decided** in [chip-schema-conflicts.md](chip-schema-conflicts.md): the contract wins on all six, and the oracle changes in reference-0.2.0. It will price from contract section 5 and stop using the residential engine
-and rules file. The findings and results above are for reference-0.1.0. **The golden set still has to be rebuilt** before conformance tests can gate the work.
+**The golden set still has to be rebuilt** before conformance tests can gate the work. It should use the two-column layout, or it will pass without showing that a real report can be read.
 
 ## 6. Data model and migration
 
@@ -523,7 +521,7 @@ The golden set must be rebuilt for commercial jobs first. The current one is res
 
 | # | What | Who |
 | --- | --- | --- |
-| 1 | The golden set and its tests, rebuilt for commercial in real PVsyst wording | Chip |
+| 1 | The golden set and its tests, rebuilt for commercial in real PVsyst wording and layout, and the open findings in section 5.4 | Chip |
 | 2 | How an installer removes a line item. `PATCH /items` only edits quantity and price | Chip |
 | 3 | US$5 per-job ceiling, and 2-year retention | Kurian, through Nova |
 | 4 | An email provider, or installers send the PDF themselves at launch | Kurian, through Nova |
