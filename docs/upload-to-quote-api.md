@@ -1,7 +1,9 @@
 # Upload-to-Quote — Integration Contract (API + data)
 
 Owner: Chip (implementation / integration). Backend owner: Claude. Frontend owner: GPT.
-Status: **v2.0.3 reconciled, Dec 30, 2026. THE single contract.** (v2.0.3: approval is
+Status: **v2.0.4 reconciled, Dec 30, 2026. THE single contract.** (v2.0.4: the decisions in
+`docs/chip-followup-decisions.md` — `PATCH .../items` can remove a line item, and a battery
+with no nameplate capacity needs review and refuses approval. v2.0.3: approval is
 refused while any line item is unpriced. v2.0.2: the amendments
 in `docs/chip-section9-answers.md` — `pdf_password` field, `wrong_password` and `infected`
 codes, key wording corrected, `cost_basis_cad` and `margin_cad` null at launch, required
@@ -77,12 +79,12 @@ widget key. Upload routes use the installer admin key; a widget key is refused.
 | `POST /api/v1/upload-jobs/{job_id}/extract` | Starts extraction. The frontend polls `GET .../upload-jobs/{job_id}` until `status` is `ready`, `needs_review`, `blocked` or `extraction_failed`. |
 | `GET /api/v1/upload-jobs` | List jobs for this tenant (newest first): id, status, created_at, file count, blocked flag. |
 | `PATCH /api/v1/upload-jobs/{job_id}/fields/{field}` | Correct or fill an extracted field. Body: `{ value, reason }`. The correction is recorded with the installer's identity; the original extracted value stays in the audit trail. Correcting a Tier 1 field re-runs the cross-check and re-prices the draft. |
-| `PATCH /api/v1/upload-jobs/{job_id}/items` | Edit line items `[{ item_id, quantity, unit_price }]`. The server recalculates and returns the full draft: items, subtotal, tax (by the job province, from the installer's rate card version), total, cost basis and margin (`cost_basis_cad` and `margin_cad` are `null` until a cost model exists). The frontend displays the returned figures; it does not compute them. |
+| `PATCH /api/v1/upload-jobs/{job_id}/items` | Edit line items `[{ item_id, quantity, unit_price }]`, or remove one with `{ item_id, remove: true }`. Each entry is one item, and edits and removals can share a call; see "Removing a line item" below. The server recalculates and returns the full draft: items, subtotal, tax (by the job province, from the installer's rate card version), total, cost basis and margin (`cost_basis_cad` and `margin_cad` are `null` until a cost model exists). The frontend displays the returned figures; it does not compute them. |
 | `GET /api/v1/upload-jobs/{job_id}/warnings` | Validation warnings, e.g. production differs from the PVsyst figure by more than 5%, system size does not match the SLD, a required line is missing, the rate card is out of date. Same list as `flags` in the GET job response — one source of truth. Warnings do not block approval, but they are shown on the sign-off screen. |
 | `POST /api/v1/upload-jobs/{job_id}/quote` | Build (or rebuild) the draft quotation from the current Design Pack: deterministic engine + installer rate card. Returns the draft quote JSON (line items, totals, cost only, DRAFT label, rule version, extraction version, rate-card version). Never a final price — the response is always labelled `draft`. |
 | `GET /api/v1/upload-jobs/{job_id}/quotation` | Returns the approved quotation data (items, totals, system summary, validity, terms, branding) for the web view, plus a `pdf_url` for the rendered PDF. 409 until approved. |
 | `GET /api/v1/upload-jobs/{job_id}/quotation.pdf` | Client-facing quotation PDF, generated from the APPROVED data only, so the PDF and the dashboard can never disagree. Returns 409 until the job is approved. |
-| `POST /api/v1/upload-jobs/{job_id}/approve` | Named-approver sign-off. Body: `{ approver_name, checklist: ["checked_sources", "checked_province_and_tax", "understands_approved_data_only"] }`. The server must reject approval when: any low-confidence field is unconfirmed, the approver name is missing, any checklist item is unticked, the job is `blocked`, any Tier 1 field is `missing`, or any line item is unpriced (price it or remove it first). On success the job becomes `approved` and the approved data object is frozen (versioned) — later rate-card changes must not rewrite it. The approval is permanent and stored with a snapshot hash. |
+| `POST /api/v1/upload-jobs/{job_id}/approve` | Named-approver sign-off. Body: `{ approver_name, checklist: ["checked_sources", "checked_province_and_tax", "understands_approved_data_only"] }`. The server must reject approval when: any low-confidence field is unconfirmed, the approver name is missing, any checklist item is unticked, the job is `blocked`, any Tier 1 field is `missing`, any line item is unpriced (price it or remove it first), or the battery capacity is missing (enter nameplate kWh or remove the battery). On success the job becomes `approved` and the approved data object is frozen (versioned) — later rate-card changes must not rewrite it. The approval is permanent and stored with a snapshot hash. |
 | `POST /api/v1/upload-jobs/{job_id}/send` | Sends the client quotation to the client. Must reject unless the job is `approved`. Returns the sent quotation id and timestamp. |
 | `GET /api/v1/rate-cards/current` and `POST /api/v1/rate-cards` | Installer rate card (§5). New versions are dated; approved quotes keep the version they were priced under. `GET /api/v1/rate-cards` lists versions. |
 | `GET /api/v1/branding` and `PUT /api/v1/branding` | `{ company_name, logo_url, primary_colour, quote_validity_days, terms }`. |
@@ -102,6 +104,18 @@ widget key. Upload routes use the installer admin key; a widget key is refused.
   re-uploaded.
 - The only stored trace is `was_locked: true` on the file row and the audit event. The
   upload screen must say that an unlocked copy is kept.
+
+### Removing a line item
+
+- `remove: true` takes the item out of the draft's line items and the BOM total. The
+  server then re-runs the cross-check and re-prices the draft, as for any edit.
+- Flags are recomputed on every rebuild, so removing an unpriced row clears its
+  `unpriced_line_item` flag.
+- The original extracted row stays in the audit trail and the Design Pack history.
+- Removal is refused once the job is `approved`.
+- Running extraction again restores a removed row, because line items are read from the
+  documents each time.
+- Quantity 0 is not a way to remove an item.
 
 ### Job queue
 
@@ -228,7 +242,11 @@ unless the installer edits a line item — the edit is recorded.
    list, `flags` list. Low-confidence values block approval until confirmed or
    corrected. Live recalculation with margin impact on edit. Named-approver
    checklist sign-off. Handles the merged statuses, including `needs_review` and
-   `blocked`, in the poll loop.
+   `blocked`, in the poll loop. When `battery_capacity_missing` is open, shows the flag
+   with its source (file, page, snippet of the "Stored energy" line), and the battery as
+   an unpriced worksheet line (make/model when known, capacity and price blank) with a
+   prompt to enter the nameplate kWh or remove the row. The draft is still shown, priced
+   without the battery.
 3. **Rate card + branding** — versioned, dated rate cards with provincial taxes;
    logo/colours/terms/validity with live preview. Commercial defaults from §5.
 4. **Client quotation document** — branded PDF + matching web view, generated from

@@ -205,7 +205,8 @@
               "rate_card_overlap",
               "cost_ceiling",
               "stale_rate_card",
-              "unpriced_line_item"
+              "unpriced_line_item",
+              "battery_capacity_missing"
             ],
             "type": "string"
           },
@@ -235,7 +236,7 @@
       "type": "string"
     },
     "line_items": {
-      "description": "Equipment + quantities from the BOM, each with source and confidence. Marketing-copy numbers are never line items. A row with no price is stored with quantity / unit_price_cad / extended_cad null and flagged unpriced_line_item; it is excluded from the BOM total and blocks approval until priced or removed.",
+      "description": "Equipment + quantities from the BOM, each with source and confidence. Marketing-copy numbers are never line items. A row with no price is stored with quantity kept when known, otherwise null; unit_price_cad and extended_cad null; and flagged unpriced_line_item; it is excluded from the BOM total and blocks approval until priced or removed.",
       "items": {
         "additionalProperties": false,
         "properties": {
