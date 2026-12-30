@@ -249,4 +249,6 @@ Checklist for this update:
 - [ ] Battery-line display rule (§11.2) — specified.
 ### Addition to §11.1 — battery row removal and price
 
-- Removing the battery row also removes the battery from the price — but only when it is the last battery row. If two battery rows exist and one is removed, the price is unchanged and the installer corrects `battery_kwh` via `PATCH /fields` if the total changed.
+
+- Removing a battery row subtracts that row's contribution (quantity × kWh) from the battery total; removing the last battery row removes the battery from the price entirely.
+
