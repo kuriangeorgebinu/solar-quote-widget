@@ -101,6 +101,12 @@ def _overlaps(slot: tuple[datetime, datetime], busy: Busy) -> bool:
     return any(slot[0] < end and start < slot[1] for start, end in busy)
 
 
+def _lock_bookings(conn: Any, tenant_id: UUID) -> None:
+    """One booking write at a time per installer. Two transactions that touch the overlap
+    constraint together can deadlock, and one caller would get a server error."""
+    conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (str(tenant_id),))
+
+
 def _expire_abandoned(conn: Any) -> None:
     conn.execute("UPDATE bookings SET status = 'failed', idempotency_key = idempotency_key || ':' || id "
                  "WHERE status = 'pending' AND created_at < now() - interval '10 minutes'")
@@ -116,6 +122,7 @@ def available_slots(db: Database, tenant: dict[str, Any], calendar: Calendar, fi
         return []
     busy = calendar.busy(slots[0][0], slots[-1][1])
     with db.tenant(tenant["id"]) as conn:
+        _lock_bookings(conn, tenant["id"])
         _expire_abandoned(conn)
         busy += [(r["starts_at"], r["ends_at"]) for r in conn.execute(
             "SELECT starts_at, ends_at FROM bookings WHERE status IN ('pending', 'confirmed') AND ends_at > %s",
@@ -157,6 +164,7 @@ def book(db: Database, tenant: dict[str, Any], calendar: Calendar, lead: dict[st
         return found
     try:
         with db.tenant(tenant["id"]) as conn:
+            _lock_bookings(conn, tenant["id"])
             _expire_abandoned(conn)
             row = conn.execute(
                 "INSERT INTO bookings (tenant_id, lead_id, starts_at, ends_at, status, idempotency_key) "
@@ -173,6 +181,7 @@ def book(db: Database, tenant: dict[str, Any], calendar: Calendar, lead: dict[st
 
     def finish(status: str) -> int:
         with db.tenant(tenant["id"]) as conn:
+            _lock_bookings(conn, tenant["id"])
             if status == "confirmed":
                 return conn.execute("UPDATE bookings SET status = 'confirmed', event_id = %s "
                                     "WHERE id = %s AND status = 'pending'", (event_id, booking_id)).rowcount

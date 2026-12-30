@@ -208,6 +208,20 @@ def test_simultaneous_requests_cannot_double_book(world):
     assert sorted(codes) == [201] + [409] * 7 and len(world.calendar.events) == 1
 
 
+def test_database_itself_refuses_overlapping_bookings(world):
+    """Even code that skips every check cannot store two live bookings that overlap."""
+    start = datetime.fromisoformat(world.slot())
+    sql = ("INSERT INTO bookings (tenant_id, lead_id, starts_at, ends_at, status, idempotency_key) "
+           "VALUES (%s, %s, %s, %s, 'confirmed', %s)")
+    leads = [world.lead(), world.lead(name="Pat"), world.lead(name="Kim")]
+    with world.db.tenant(world.a["id"]) as conn:
+        conn.execute(sql, (world.a["id"], leads[0], start, start + timedelta(hours=1), "a"))
+    with pytest.raises(psycopg.errors.ExclusionViolation), world.db.tenant(world.a["id"]) as conn:
+        conn.execute(sql, (world.a["id"], leads[1], start + timedelta(minutes=30), start + timedelta(minutes=90), "b"))
+    with world.db.tenant(world.a["id"]) as conn:   # back to back is fine
+        conn.execute(sql, (world.a["id"], leads[2], start + timedelta(hours=1), start + timedelta(hours=2), "c"))
+
+
 def test_event_added_in_google_meanwhile_blocks_the_slot(world):
     start = datetime.fromisoformat(world.slot())
     world.calendar.outside = [(start, start + timedelta(hours=1))]
