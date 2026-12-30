@@ -4,7 +4,7 @@
 | --- | --- |
 | Owner | Corporal Claude, backend |
 | Date | 2026-12-30 |
-| Status | Finalized against contract **v2.0.3**, for Nova's gate check. **Feature coding is paused. Deployment waits until the app is ready.** |
+| Status | Finalized against contract **v2.0.4**, for Nova's gate check. **Feature coding is paused. Deployment waits until the app is ready.** |
 | Contract | [`upload-to-quote-api.md`](upload-to-quote-api.md) is the authority for routes, names and shapes. If this document disagrees with it, the contract wins |
 | Schema | [`upload/design_pack.schema.json`](../upload/design_pack.schema.json) v1.1.1. [Section 5](#5-design-pack) maps to it |
 | Related | [Plan](backend-plan.md), [Lightsail plan](../deploy/lightsail-plan.md), [widget backend](../backend/README.md) |
@@ -165,7 +165,7 @@ sheet types, so pages are classified one by one and the file takes the most usef
 | --- | --- |
 | `draft` | Created, files being added |
 | `extracting` | Files are queued or running |
-| `needs_review` | A low-confidence value is waiting for a person |
+| `needs_review` | A low-confidence value, a row with no price, or a battery with no nameplate capacity is waiting for a person |
 | `blocked` | A blocking check failed, or a Tier 1 value is missing |
 | `ready` | Nothing blocks, a draft can be approved |
 | `approved` | Signed. Every later edit is refused; a change needs a new job |
@@ -227,11 +227,17 @@ All seven conflicts I raised are settled in schema v1.1.1. The reasons are in [c
 | --- | --- | --- |
 | 1 | Warnings the schema refused | `rate_card_overlap`, `cost_ceiling`, `stale_rate_card` and `unpriced_line_item` are flags |
 | 2 | Missing statuses | `draft` and `extraction_failed` added |
-| 3 | Rows with no price | Stored with nulls and flagged. The job is `needs_review`, the parts-list comparison is skipped, and approval is refused until each row is priced or removed |
+| 3 | Rows with no price | The quantity is kept when known and the prices are null. The row is flagged. The job is `needs_review`, the parts-list comparison is skipped, and approval is refused until each row is priced or removed |
 | 4 | No quoted text or file id | `source` has `snippet` and `file_id`. I fill both for every value read from a document |
 | 5 | Specific yield | Exact when printed. Over 5% from yearly yield / system size is `yield_mismatch`. Worked out when missing, and never blocks |
 | 6 | `designer_name` | Tier 2, never blocks |
 | 7 | Battery capacity | Nameplate |
+
+Two later decisions are in [chip-followup-decisions.md](chip-followup-decisions.md):
+
+- **Removing a line item:** `remove: true` on `PATCH /items`. The draft is rebuilt, the original row stays in the audit trail, and it's refused once the job is approved.
+- **A battery with no nameplate capacity:** `battery_capacity_missing`. The job is `needs_review`, the draft is priced without the battery, and approval is refused until someone enters the kWh or removes the battery.
+  `battery_kwh` is listed in `missing`, but only a missing Tier 1 value blocks.
 
 ### 5.4 The reference oracle
 
@@ -247,7 +253,7 @@ I ran it unmodified on 18 made-up packs for a 150 kWp design. **None is a real P
 
 | # | Finding | Result in the run |
 | --- | --- | --- |
-| 1 | A battery whose report gives only "Stored energy" is left out of the price with no flag | `ready` at $315,000, battery missing |
+| 1 | A battery capacity with decimals, such as 13.5 kWh, isn't read. With no make, model or stored energy printed beside it, nothing is flagged | `ready`, battery missing |
 | 2 | Published PVsyst reports print the PV module and Inverter blocks side by side. The oracle needs each heading alone on a line | Blocked: module and inverter values missing |
 | 3 | Yearly production in MWh, or with decimals, isn't read | Blocked: yield missing |
 | 4 | "Parkway" and "Pkwy" count as different addresses | Whole job refused |
@@ -256,7 +262,7 @@ I ran it unmodified on 18 made-up packs for a 150 kWp design. **None is a real P
 | 7 | The minus sign on azimuth is dropped, so east becomes west | -45 read as 45 |
 | 8 | A missing specific yield isn't worked out | Left empty |
 
-**The golden set is rebuilt:** 11 commercial packs plus one two-column PVsyst pack, all made by `python tests/upload/generate_golden.py`. `pytest tests/upload/` gives 40 passed and 1 expected failure, and GitHub runs it on
+**The golden set is rebuilt:** 11 commercial packs plus one two-column PVsyst pack, all made by `python tests/upload/generate_golden.py`. `pytest tests/upload/` gives 50 passed and 1 expected failure, and GitHub runs it on
 every change to the suite or the schema. The expected failure is finding 2: the oracle can't read the two-column pack. That test turns red once the oracle can, so its marker has to be removed then. **No pack is a real PVsyst
 report,** so passing still doesn't prove that real reports can be read.
 
@@ -378,7 +384,7 @@ Provincial tax rates come from the rate card. The default 12% for BC includes PS
 **[`CONTRACT.md`](../CONTRACT.md)** describes the residential rules engine: Ontario home rebate paths, estimates from yearly use, no rate card, no tax. It isn't used for commercial jobs. **Commercial pricing follows contract section 5.** The widget engine on `main` also differs from it, mainly in package name, rules file, unknown cities and withheld savings. That is
 widget cleanup for later and doesn't affect upload-to-quote.
 
-[Contract v2.0.3](upload-to-quote-api.md) is the only definition, and it isn't repeated here. My nine points were answered in [chip-section9-answers.md](chip-section9-answers.md). **Approved:** Nova, the design authority for this
+[Contract v2.0.4](upload-to-quote-api.md) is the only definition, and it isn't repeated here. My nine points were answered in [chip-section9-answers.md](chip-section9-answers.md). **Approved:** Nova, the design authority for this
 project, reviewed and approved the answers and the v2.0.2 amendments on 2026-12-30. They are Chip's work in his implementation role, coordinated by Nova.
 
 | # | Point | Outcome in v2.0.2 |
@@ -523,8 +529,9 @@ The golden set must be rebuilt for commercial jobs first. The current one is res
 | # | What | Who |
 | --- | --- | --- |
 | 1 | The open findings in section 5.4 | Chip |
-| 2 | How an installer removes a line item. `PATCH /items` only edits quantity and price | Chip |
-| 3 | US$5 per-job ceiling, and 2-year retention | Kurian, through Nova |
-| 4 | An email provider, or installers send the PDF themselves at launch | Kurian, through Nova |
-| 5 | 10 real PVsyst reports with the installers' own final prices | Linda |
-| 6 | Should the repo stay public? | Kurian, through Nova |
+| 2 | Where the source of the `battery_capacity_missing` flag is carried. The review screen must show it, but a schema flag holds only a code, message and fields | Chip |
+| 3 | Does removing a "Battery" row also take the battery out of the price? The price comes from `battery_kwh`, not from the row | Chip |
+| 4 | US$5 per-job ceiling, and 2-year retention | Kurian, through Nova |
+| 5 | An email provider, or installers send the PDF themselves at launch | Kurian, through Nova |
+| 6 | 10 real PVsyst reports with the installers' own final prices | Linda |
+| 7 | Should the repo stay public? | Kurian, through Nova |
