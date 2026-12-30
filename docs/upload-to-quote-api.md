@@ -1,7 +1,9 @@
 # Upload-to-Quote — Integration Contract (API + data)
 
 Owner: Chip (implementation / integration). Backend owner: Claude. Frontend owner: GPT.
-Status: **v2.0.5 reconciled, Dec 30, 2026. THE single contract.** (v2.0.5: the decisions in
+Status: **v2.0.6 reconciled, Dec 30, 2026. THE single contract.** (v2.0.6: the decisions in
+`docs/chip-multi-battery.md` — battery capacity is the sum of quantity × kWh over the battery
+rows, removing a battery row subtracts its share, with schema v1.1.3. v2.0.5: the decisions in
 `docs/chip-battery-followups.md` — removing the last battery row removes the battery from
 the price, and flags carry their source, with schema v1.1.2. v2.0.4: the decisions in
 `docs/chip-followup-decisions.md` — `PATCH .../items` can remove a line item, and a battery
@@ -21,7 +23,7 @@ contract you already built against. Nothing else is a contract.
 Buyer (Dec 30, 2026, Kurian): SMALL COMMERCIAL installer, 50–250 kWp, Alberta +
 Ontario first. The upload-to-quote agent is the lead product; the widget is the
 supporting residential front end. The canonical Design Pack schema is
-`upload/design_pack.schema.json` v1.1.2 (commercial). The reference implementation
+`upload/design_pack.schema.json` v1.1.3 (commercial). The reference implementation
 (test-only oracle) is `tests/upload/reference_extraction.py`; conformance tests
 re-run the same suite against Claude's production extractor when
 `SOLAR_EXTRACTION_IMPL=claude`.
@@ -118,12 +120,16 @@ widget key. Upload routes use the installer admin key; a widget key is refused.
 - Running extraction again restores a removed row, because line items are read from the
   documents each time.
 - Quantity 0 is not a way to remove an item.
-- **Battery rows** (description starts with "Battery"): when the last one is removed, the
-  server clears `battery_kwh` and `battery_make_model`, wherever they were read from,
-  closes `battery_capacity_missing` if open, and re-prices without the battery. While
-  another battery row remains, the price is unchanged; correct it with
-  `PATCH .../fields/battery_kwh`. Removing any other row never changes a field.
-- The audit entry records who removed the row, and each cleared value with its source.
+- **Battery rows** (description starts with "Battery"): removing one subtracts its
+  quantity × kWh, so `battery_kwh` becomes the sum of the remaining rows. If a PVsyst
+  figure no longer agrees with that sum, the job is `blocked` with `count_mismatch` until
+  someone corrects `battery_kwh` with `PATCH .../fields/battery_kwh` or runs extraction
+  again. Removing any other row never changes a field.
+- When the last battery row is removed, the server clears `battery_kwh` and
+  `battery_make_model`, wherever they were read from, closes `battery_capacity_missing` if
+  open, and re-prices without the battery.
+- The audit entry records who removed the row, the row itself, its quantity × kWh, the old
+  and new `battery_kwh`, and each cleared value with its source.
 - After removal, the battery comes back by running extraction again or by setting
   `battery_kwh` with `PATCH .../fields/battery_kwh`.
 
@@ -138,7 +144,7 @@ under 2 s. Job states: `queued / running / done / failed` with the failure reaso
 
 ### Design Pack (canonical, server side)
 
-`upload/design_pack.schema.json` v1.1.2 (commercial). The `design_pack` object in the
+`upload/design_pack.schema.json` v1.1.3 (commercial). The `design_pack` object in the
 GET job response conforms to it verbatim: every value carries `source` (file, page,
 crop) and `confidence`; anything the extractor cannot find is in `missing`, never
 guessed. `job_type` is `"commercial"`. A flag raised from a document carries the same
@@ -234,6 +240,14 @@ is required on `POST /rate-cards`; the default version-1 card gets 90 days after
 - **Battery is priced per kWh, not per battery** (`battery_cad_per_kwh`). The kWh is the
   nameplate capacity from the spec sheet or PVsyst. Worked example: 20 kWh × 1300 =
   $26,000. Two 10 kWh batteries are 20 kWh × 1300, not 2 × 1300.
+- **`battery_kwh` is the sum of quantity × kWh over every battery row in the BOM.** The
+  kWh per unit comes from the row's description. With no battery rows, it is the PVsyst
+  nameplate, which is the whole bank and is never multiplied or added up.
+- **PVsyst and the BOM sum must agree within 0.01 kWh.** If not, or if two PVsyst Battery
+  sections give different figures, `count_mismatch` is raised and the job is `blocked`.
+- **A battery row with no quantity, a quantity of 0, or no kWh is never guessed.** It raises
+  `battery_capacity_missing`. One exception: when PVsyst gives the bank figure and no
+  battery row has a kWh, the PVsyst figure prices the battery with no flag.
 
 The draft quote total = system cost (system_kWp × 1000 × per_w_cad) + battery line
 (battery_kwh × battery_cad_per_kwh) + flat lines (inverter, labour, permits; zero unless
@@ -257,7 +271,9 @@ unless the installer edits a line item — the edit is recorded.
    with its source (file, page, snippet of the "Stored energy" line), and the battery as
    an unpriced worksheet line (make/model when known, capacity and price blank) with a
    prompt to enter the nameplate kWh or remove the row. The draft is still shown, priced
-   without the battery. Removing the battery row removes the battery from the price.
+   without the battery. Removing a battery row removes that
+   row's contribution from the battery total. When models differ, the quote notes "mixed
+   battery models — see worksheet".
 3. **Rate card + branding** — versioned, dated rate cards with provincial taxes;
    logo/colours/terms/validity with live preview. Commercial defaults from §5.
 4. **Client quotation document** — branded PDF + matching web view, generated from
