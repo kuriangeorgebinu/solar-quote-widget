@@ -1,9 +1,12 @@
 # Upload-to-Quote — Integration Contract (API + data)
 
 Owner: Chip (implementation / integration). Backend owner: Claude. Frontend owner: GPT.
-Status: **v2.0.1 reconciled, Dec 30, 2026. THE single contract.** (v2.0.1: §5 rate card
-clarified — `per_w_cad` is all-in, flat lines are the unbundled alternative, battery is
-per kWh. Nothing else changed from v2.0.0.) This file supersedes
+Status: **v2.0.2 reconciled, Dec 30, 2026. THE single contract.** (v2.0.2: the amendments
+in `docs/chip-section9-answers.md` — `pdf_password` field, `wrong_password` and `infected`
+codes, key wording corrected, `cost_basis_cad` and `margin_cad` null at launch, required
+`review_by` on rate cards, optional `site_address`, four-status polling set — and fuller §5
+wording. v2.0.1: §5 rate card clarified — `per_w_cad` is all-in, flat lines are the
+unbundled alternative, battery is per kWh.) This file supersedes
 both predecessors: Chip's local packs-based v1.0.0 (`docs/upload-to-quote-api.md`,
 packs) and the repo's jobs-based contract (commit fff9761, `docs/upload-to-quote-api.md`,
 upload-jobs). Claude: push this file to the repo, replacing the repo's copy, when you
@@ -56,24 +59,24 @@ versions are immutable; extraction versions are recorded per job.
 | 8 | Metering: `GET /admin/usage` + `llm_usage` (local) vs nothing (repo) | **Kept: `GET /api/v1/usage` + `llm_usage` table.** | Unmetered VLM calls eat the margin. Metering from day one is a rule that does not move. |
 | 9 | Send: no endpoint (local) vs `POST /send` (repo) | **Kept: `POST /upload-jobs/{id}/send`, rejects unless approved.** | The local contract was vague on how a quote reaches the client. The send gate is the enforcement point for rule 2. |
 | 10 | Quote PDF: `GET .../quote.pdf`, 409 until approved (local) vs `GET .../quotation` data + `pdf_url` (repo) | **Both.** `GET .../quotation` returns the approved data + `pdf_url`; `GET .../quotation.pdf` streams the PDF and returns 409 until approved. | The data endpoint feeds the web view; the PDF endpoint is the 409 gate that guarantees the PDF and the dashboard can never disagree. |
-| 11 | Statuses: extracting/needs_review/blocked/ready/approved (local) vs draft/ready/extraction_failed (repo) | **Merged set:** `draft` → `extracting` → `needs_review` \| `blocked` → `ready` → `approved`; `extraction_failed` is terminal. | Covers the full lifecycle both contracts described. The frontend polls `GET /upload-jobs/{id}` until `ready`, `blocked` or `extraction_failed`. |
+| 11 | Statuses: extracting/needs_review/blocked/ready/approved (local) vs draft/ready/extraction_failed (repo) | **Merged set:** `draft` → `extracting` → `needs_review` \| `blocked` → `ready` → `approved`; `extraction_failed` is terminal. | Covers the full lifecycle both contracts described. The frontend polls `GET /upload-jobs/{id}` until `ready`, `needs_review`, `blocked` or `extraction_failed`; at `needs_review` it stops and shows the review screen. |
 | 12 | Field correction: `POST .../fields/{field}` (local) vs `PATCH .../items` only (repo) | **Both.** `PATCH .../fields/{field}` corrects an extracted value; `PATCH .../items` edits line items. Both re-run the cross-check and re-price the draft. | The repo contract could only edit line items, not a wrong extracted value — and wrong extracted values are the common case. |
 
 ## 2. API — installer routes (Claude builds these)
 
 Base: same FastAPI app as the widget (`backend/app/api.py`). All routes below require
-the installer admin key, same as the existing `/api/v1/leads` and `/api/v1/bookings`
-routes. Uploads are installer-only. No widget-key access.
+the installer admin key. The widget's `/leads` and `/bookings` routes use the public
+widget key. Upload routes use the installer admin key; a widget key is refused.
 
 | Route | Purpose |
 | --- | --- |
-| `POST /api/v1/upload-jobs` | Create a job. Body: `{ "client": "Acme Warehousing — 44 Industrial Pkwy, Calgary", "province": "AB", "job_type": "commercial" }`. `job_type` other than `"commercial"` → 422. Returns `{ job_id, status: "draft", created_at }`. |
-| `POST /api/v1/upload-jobs/{job_id}/files` (multipart) | One file per request; the frontend uploads files one at a time so per-file progress is real. Limits enforced server-side: 25 MB per file, 10 files per job. Accepted: PDF, XLSX, XLS, CSV, DOCX, PNG, JPG. DWG/DXF accepted and flagged `converted_view_only: true`. Response per file: `{ file_id, name, status: "uploaded" \| "error" \| "locked", error, error_code, next_step }`. Error codes the frontend already handles, each with a next step: `empty_file`, `too_large`, `unsupported_type`, `duplicate`, `unreadable`, `password_protected`, `not_a_pdf`, `not_office_file`, `image_unreadable`. A failed file never blocks the other files in the job. |
+| `POST /api/v1/upload-jobs` | Create a job. Body: `{ "client": "Acme Warehousing — 44 Industrial Pkwy, Calgary", "province": "AB", "job_type": "commercial" }`. Optional: `site_address` (string); when absent, the stored site address stays empty and `client` is never split. `job_type` other than `"commercial"` → 422. Returns `{ job_id, status: "draft", created_at }`. |
+| `POST /api/v1/upload-jobs/{job_id}/files` (multipart) | One file per request; the frontend uploads files one at a time so per-file progress is real. Limits enforced server-side: 25 MB per file, 10 files per job. Accepted: PDF, XLSX, XLS, CSV, DOCX, PNG, JPG. DWG/DXF accepted and flagged `converted_view_only: true`. Response per file: `{ file_id, name, status: "uploaded" \| "error" \| "locked", error, error_code, next_step }`. Error codes the frontend already handles, each with a next step: `empty_file`, `too_large`, `unsupported_type`, `duplicate`, `unreadable`, `password_protected`, `not_a_pdf`, `not_office_file`, `image_unreadable`. Added in v2.0.2: `wrong_password`, `infected` (file deleted, marked failed, never retried; next step: remove the file from your set and re-upload a clean copy). A failed file never blocks the other files in the job. Optional form field `pdf_password`, sent once in the same request as the file; see "Password-protected PDFs" below. |
 | `GET /api/v1/upload-jobs/{job_id}` | Returns the job, its files (with status and progress), `design_pack` (canonical, §3), `fields[]` (display shape, §3), `missing`, `flags`, draft quote summary, status, and audit trail. Poll this from the upload UI. |
-| `POST /api/v1/upload-jobs/{job_id}/extract` | Starts extraction. The frontend polls `GET .../upload-jobs/{job_id}` until `status` is `ready`, `blocked` or `extraction_failed`. |
+| `POST /api/v1/upload-jobs/{job_id}/extract` | Starts extraction. The frontend polls `GET .../upload-jobs/{job_id}` until `status` is `ready`, `needs_review`, `blocked` or `extraction_failed`. |
 | `GET /api/v1/upload-jobs` | List jobs for this tenant (newest first): id, status, created_at, file count, blocked flag. |
 | `PATCH /api/v1/upload-jobs/{job_id}/fields/{field}` | Correct or fill an extracted field. Body: `{ value, reason }`. The correction is recorded with the installer's identity; the original extracted value stays in the audit trail. Correcting a Tier 1 field re-runs the cross-check and re-prices the draft. |
-| `PATCH /api/v1/upload-jobs/{job_id}/items` | Edit line items `[{ item_id, quantity, unit_price }]`. The server recalculates and returns the full draft: items, subtotal, tax (by the job province, from the installer's rate card version), total, cost basis and margin. The frontend displays the returned figures; it does not compute them. |
+| `PATCH /api/v1/upload-jobs/{job_id}/items` | Edit line items `[{ item_id, quantity, unit_price }]`. The server recalculates and returns the full draft: items, subtotal, tax (by the job province, from the installer's rate card version), total, cost basis and margin (`cost_basis_cad` and `margin_cad` are `null` until a cost model exists). The frontend displays the returned figures; it does not compute them. |
 | `GET /api/v1/upload-jobs/{job_id}/warnings` | Validation warnings, e.g. production differs from the PVsyst figure by more than 5%, system size does not match the SLD, a required line is missing, the rate card is out of date. Same list as `flags` in the GET job response — one source of truth. Warnings do not block approval, but they are shown on the sign-off screen. |
 | `POST /api/v1/upload-jobs/{job_id}/quote` | Build (or rebuild) the draft quotation from the current Design Pack: deterministic engine + installer rate card. Returns the draft quote JSON (line items, totals, cost only, DRAFT label, rule version, extraction version, rate-card version). Never a final price — the response is always labelled `draft`. |
 | `GET /api/v1/upload-jobs/{job_id}/quotation` | Returns the approved quotation data (items, totals, system summary, validity, terms, branding) for the web view, plus a `pdf_url` for the rendered PDF. 409 until approved. |
@@ -83,6 +86,21 @@ routes. Uploads are installer-only. No widget-key access.
 | `GET /api/v1/rate-cards/current` and `POST /api/v1/rate-cards` | Installer rate card (§5). New versions are dated; approved quotes keep the version they were priced under. `GET /api/v1/rate-cards` lists versions. |
 | `GET /api/v1/branding` and `PUT /api/v1/branding` | `{ company_name, logo_url, primary_colour, quote_validity_days, terms }`. |
 | `GET /api/v1/usage` | LLM usage for this tenant: jobs processed this month, estimated VLM cost, running total. Metering from day one. |
+
+### Password-protected PDFs
+
+- `pdf_password` travels in the request body only — never in a URL, query string,
+  header, log, error report, queue message, database row, audit-trail entry or any
+  response. It is held in memory only, then dropped.
+- A locked file sent without a password answers `locked` / `password_protected`. The
+  installer re-uploads the same file with `pdf_password` set; that is the unlock
+  attempt and is not refused as a `duplicate`.
+- A correct password moves the file to `uploaded`. The unlocked copy is virus-scanned
+  like any other file. A wrong one counts an attempt: 5 wrong tries per file in 15
+  minutes, after which the file is `failed` with `wrong_password` and must be
+  re-uploaded.
+- The only stored trace is `was_locked: true` on the file row and the audit event. The
+  upload screen must say that an unlocked copy is kept.
 
 ### Job queue
 
@@ -120,7 +138,9 @@ confidence is shown, not blocked.
 ### Draft quote (review screen)
 
 Items, subtotal, tax (by the job province, from the installer's rate card version),
-total, cost basis and margin — all computed server-side. The frontend displays the
+total, cost basis and margin — all computed server-side. `cost_basis_cad` and
+`margin_cad` are `null` at launch, never a guess: the rate card holds selling prices only,
+so both stay `null` until a cost model exists. The frontend displays the
 returned figures; it does not compute them. The draft is always labelled `draft` and
 shows cost only: no incentive lines at MVP.
 
@@ -157,28 +177,37 @@ policy, `UNIQUE (tenant_id, id)`, append-only where noted). Names follow the rec
 ## 5. Rate card (installer-configured, commercial)
 
 ```json
-{"version": 1, "effective_from": "2026-12-30", "per_w_cad": 2.00,
+{"version": 1, "effective_from": "2026-12-30",
+ "review_by": "2027-03-30", "per_w_cad": 2.00,
  "battery_cad_per_kwh": 1300, "inverter_flat_cad": 0, "labour_flat_cad": 0,
  "permits_flat_cad": 0, "tax": {"ON": 0.13, "AB": 0.05, "BC": 0.12},
  "currency": "CAD"}
 ```
 
 Defaults are planning figures from published 2026 Canadian commercial benchmarks
-(SolarQuotes.ca $1.60–$2.10/W; GriffEnergy $1.90–$2.80/W planning ranges; commercial
-battery ~$1,300/kWh installed, SolarQuotes.ca). The installer sets their own rate
+(SolarQuotes.ca $1.60–$2.10/W; GriffEnergy $1.90–$2.80/W planning ranges; plan doc
+$1.75–$2.50/W; commercial battery ~$1,300/kWh installed, SolarQuotes.ca). The installer sets their own rate
 card; the default is never trusted for a real quote until they confirm it. A stale
-rate card (past its review date) warns on every draft.
+rate card (today is past `review_by`) warns on every draft. `review_by` is an ISO date and
+is required on `POST /rate-cards`; the default version-1 card gets 90 days after its
+`effective_from`.
 
-**Clarified in v2.0.1:**
+**How the lines combine (v2.0.1, wording completed in v2.0.2):**
 
 - **`per_w_cad` is the all-in turnkey installed price per watt.** The default 2.00
   already includes inverter, labour and permits.
-- **The flat lines are the unbundled alternative, never an addition.** An installer who
-  itemises inverter, labour or permits separately must reduce `per_w_cad` to the
-  remaining scope only.
-- **A `rate_card_overlap` warning is required whenever any flat line is non-zero.**
-- **Battery is priced per kWh, not per battery** (`battery_cad_per_kwh`). Worked
-  example: 20 kWh × 1300 = $26,000.
+- **The flat lines are the unbundled alternative, never an addition.** For any given
+  scope the two are mutually exclusive: inverter, labour or permits are either inside
+  `per_w_cad` or on their own flat line, never both. An installer who itemises them
+  separately must reduce `per_w_cad` to the remaining scope only — for example, to a
+  modules + racking $/W.
+- **A `rate_card_overlap` warning is required whenever any flat line is non-zero.** Text:
+  "Flat lines are set — confirm per_w_cad excludes inverter / labour / permits". It is
+  shown on the review screen and does not block approval. The BOM cross-check below is
+  the second net.
+- **Battery is priced per kWh, not per battery** (`battery_cad_per_kwh`). The kWh is the
+  nameplate capacity from the spec sheet or PVsyst. Worked example: 20 kWh × 1300 =
+  $26,000. Two 10 kWh batteries are 20 kWh × 1300, not 2 × 1300.
 
 The draft quote total = system cost (system_kWp × 1000 × per_w_cad) + battery line
 (battery_kwh × battery_cad_per_kwh) + flat lines (inverter, labour, permits; zero unless

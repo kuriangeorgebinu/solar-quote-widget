@@ -1,6 +1,6 @@
 # Backend plan: small commercial target
 
-Updated 2026-12-30 for contract **v2.0.1**. **Coding is paused until Nova confirms the design set is complete. Deployment waits until the app is ready.**
+Updated 2026-12-30 for contract **v2.0.2**. **Coding is paused until Nova confirms the design set is complete. Deployment waits until the app is ready.**
 
 **Lead product:** upload-to-quote. **Buyer:** a small commercial installer, 50–250 kWp, Alberta and Ontario first, who gets a PVsyst report and plan set from an outside designer and rebuilds the price in a
 spreadsheet. **Supporting piece:** the instant-quote widget, which stays as it is. Its rules are residential.
@@ -9,7 +9,8 @@ Full design: [backend-design.md](backend-design.md). Contract: [upload-to-quote-
 
 ## Before coding restarts
 
-- [x] One API contract in the repo, v2.0.1
+- [x] One API contract in the repo, v2.0.2
+- [x] The nine points in design section 9 answered
 - [x] Backend design finalized against it
 - [x] Chip's Design Pack schema v1.1.0 in the repo
 - [ ] Chip decides the schema conflicts in design section 5.3
@@ -33,8 +34,8 @@ Parked code from `wip/upload-to-quote-backend` is reused only where it fits the 
 
 | Who | What |
 | --- | --- |
-| Chip | Schema decisions (design 5.3), answers to the nine points in design section 9, `reference_engine.py`, `rules_v1.json`, and an oracle and golden set rebuilt for commercial in real PVsyst wording |
-| GPT | The changes in contract section 8 |
+| Chip | Schema decisions (design 5.3), `reference_engine.py`, `rules_v1.json`, and an oracle and golden set rebuilt for commercial in real PVsyst wording |
+| GPT | The changes in contract section 8, plus v2.0.2: `pdf_password` with a note that an unlocked copy is kept, two new error codes, `review_by` on rate cards, `site_address`, empty margin, and polling that stops at `needs_review` |
 | Linda | 10 real PVsyst reports with the installers' own final prices, client details removed |
 | Kurian, through Nova | Cost ceiling, retention, email provider, public or private repo |
 

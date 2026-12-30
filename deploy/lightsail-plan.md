@@ -2,8 +2,8 @@
 
 > **Design artifact only. Deployment is on hold** (Kurian, December 30, 2026): the app comes first. Nothing here is a build step, and nothing has been created.
 >
-> Chip's base plan, which the addendum calls "the base plan above", hasn't reached this repo. The addendum below is his text, unchanged. It cites contract v2.0.0; the
-> current contract is v2.0.1, which changed only §5.
+> Chip's base plan, which the addendum calls "the base plan above", hasn't reached this repo. The addendum below is his text with two corrections, to
+> bucket keys and signed links, from points 8 and 9 of [the section 9 answers](../docs/chip-section9-answers.md). It cites contract v2.0.0; the current contract is v2.0.2.
 
 ## Addendum — Upload-to-Quote staging (Dec 30, 2026; Chip, implementation)
 Status: PLAN ONLY. Nothing has been created. Nothing bills yet. This addendum covers
@@ -18,12 +18,13 @@ commercial installers, 50–250 kWp. The reconciled API contract is
   `sqw-packs-staging` and `sqw-packs-prod`. Verify bucket pricing in the console
   before creating (bucket + storage + requests are billed separately from the
   instance bundles above).
-- **Keys:** `tenant/<tenant_id>/job/<job_id>/<file_id>-<sanitised-filename>`. Keys
-  carry no customer names — customer name/address live in the database, not in the
-  object key.
-- **Access:** private bucket, **signed URLs only**, short expiry (15 minutes for
-  upload, 15 minutes for download/view). No public access, no public URLs. The
-  backend signs; the browser never holds bucket credentials.
+- **Keys:** `tenant/<tenant_id>/job/<job_id>/<file_id>.<ext>` — file id and extension
+  only. Keys carry no customer names — customer name/address and the original file name
+  live in the database, not in the object key.
+- **Access:** private bucket, **signed URLs only**, for download/view of clean files
+  only, short expiry (15 minutes). Uploads go through the API only, so no file skips the
+  type, size and scan checks. No public access, no public URLs. The backend signs; the
+  browser never holds bucket credentials.
 - **Encryption:** bucket encryption at rest on. The $15 managed-DB tier has no data
   encryption per the pricing guides (see base plan) — the bucket is the one store
   that is encrypted at pilot scale; if Kurian wants the DB encrypted too, that is

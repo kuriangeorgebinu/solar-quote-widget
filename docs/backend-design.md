@@ -4,7 +4,7 @@
 | --- | --- |
 | Owner | Corporal Claude, backend |
 | Date | 2026-12-30 |
-| Status | Finalized against contract **v2.0.1**, for Nova's gate check. **Feature coding is paused. Deployment waits until the app is ready.** |
+| Status | Finalized against contract **v2.0.2**, for Nova's gate check. **Feature coding is paused. Deployment waits until the app is ready.** |
 | Contract | [`upload-to-quote-api.md`](upload-to-quote-api.md) is the authority for routes, names and shapes. If this document disagrees with it, the contract wins |
 | Schema | [`upload/design_pack.schema.json`](../upload/design_pack.schema.json) v1.1.0. [Section 5](#5-design-pack) maps to it and lists where it conflicts with the contract |
 | Related | [Plan](backend-plan.md), [Lightsail plan](../deploy/lightsail-plan.md), [widget backend](../backend/README.md) |
@@ -75,8 +75,7 @@ flowchart TB
 | Installer to installer | Must never mix | Admin key on every route, row-level security on every table |
 | Draft to client | Must never leak | `quotation` and `quotation.pdf` answer 409 until approval |
 
-**The admin key, not the widget key.** The contract says uploads use the same key as `/leads` and `/bookings`. Those two routes actually use the **public widget key**. Uploads will use the
-admin key, as the contract intends, and a test will prove that a widget key is refused.
+**The admin key, not the widget key.** Upload routes use the installer's admin key. A test on every upload route proves that a public widget key is refused.
 
 ## 4. Extraction pipeline
 
@@ -154,7 +153,7 @@ sheet types, so pages are classified one by one and the file takes the most usef
 | Production gap | Production against the PVsyst figure, over 5% | Warns |
 | `price_mismatch` | BOM total against the per-watt total, over 5% | Warns |
 | `rate_card_overlap` | Any flat line is not zero | Warns |
-| Stale rate card | Past its review date | Warns |
+| Stale rate card | Today is past `review_by` | Warns |
 | DC to AC ratio | Outside 0.6 to 1.6 | Warns |
 | `cost_ceiling` | A model would pass the job's limit | Stops model use |
 
@@ -186,14 +185,15 @@ The canonical shape is [`upload/design_pack.schema.json`](../upload/design_pack.
 | Reader result | Confidence | Where it goes |
 | --- | --- | --- |
 | Text layer or spreadsheet, exact label and unit | `high` | Value |
-| OCR of the same thing | `medium`, one tier down | Value, with a flag |
+| OCR of a Tier 1 value, with no other source | **`low`** | Value, must be confirmed |
+| OCR of a Tier 2 value | `medium`, one tier down | Value, with a flag |
 | OCR of an unclear word, or an SLD label from a scan | `low` | Value, must be confirmed |
 | Sources disagree | `low` | No value is chosen. A blocking flag lists each candidate |
 | Not found | – | `missing` |
 | Typed or accepted by a person | `high` | `corrected_by`, `corrected_at`, original kept |
 
-> **My recommendation to Chip:** Tier 1 values read only by OCR should be `low`, not `medium`. `medium` doesn't block, so a misread system size could reach a quotation unconfirmed when no second document
-> checks it. Until he decides, I follow the contract and rely on the cross-checks.
+> **Decided** in [the section 9 answers](chip-section9-answers.md): a Tier 1 value read only by OCR is `low`, not `medium`. `medium` doesn't block, so a misread system size could have reached a quotation
+> unconfirmed. If a second, non-OCR source agrees, the stronger source's confidence applies.
 
 ### 5.2 Field mapping
 
@@ -213,7 +213,7 @@ The canonical shape is [`upload/design_pack.schema.json`](../upload/design_pack.
 | `inverters` | 2 | Each Inverter block, when models differ | BOM rows | Shown |
 | `roof_tilt_deg`, `azimuth_deg` | 2 | "Tilt/Azimuth" | – | Shown |
 | `three_phase`, `service_voltage_v`, `string_count`, `shading_notes` | 2 | Usually not stated | – | Shown |
-| `battery_kwh`, `battery_make_model` | Optional | "Stored energy", Battery block | BOM row | **Price** |
+| `battery_kwh`, `battery_make_model` | Optional | Nameplate capacity in the Battery block. Not "Stored energy", which is usable energy | BOM row or spec sheet | **Price** |
 | `site_address`, `city`, `province`, `customer_name` | – | Project name, not reliable | – | From the job form, checked against documents |
 
 **Values with no place in the schema:** P90, performance ratio, grid export limit, and a second roof face, since tilt and azimuth hold one value each. With two or more faces, both are left in `missing` with a flag rather than
@@ -231,6 +231,7 @@ Checked by running the schema. **None of these is fixed here. They are Chip's to
 | 4 | `source` has no quoted text or file id, and allows no extras | I store both beside the pack to build `fields[]` |
 | 5 | Specific yield is Tier 1 in its own entry but not in the Tier 1 list | Unclear whether a missing value blocks |
 | 6 | `designer_name` is Tier 1, but doesn't affect the price | Many jobs may block until someone types it |
+| 7 | `battery_kwh` is described as **usable** capacity, while contract v2.0.2 prices **nameplate** kWh | The same battery could be priced two ways. I follow the contract |
 
 ### 5.4 The reference oracle
 
@@ -302,12 +303,15 @@ total    = subtotal + tax for the job's province
 
 Each line is rounded to the cent, and all arithmetic is decimal. The total stands unless the installer edits a line, and every edit is recorded.
 
-### 7.2 The rate card, as clarified in v2.0.1
+### 7.2 The rate card
 
 - **`per_w_cad` 2.00 is the all-in turnkey installed price per watt.** It already includes inverter, labour and permits.
 - **Flat lines are the unbundled alternative, never an addition.** An installer who itemises them must reduce `per_w_cad` to the remaining scope only.
 - **`rate_card_overlap` is raised whenever any flat line is not zero.** The server can't know whether `per_w_cad` was reduced, so it always asks.
 - **Battery is per kWh, not per battery:** 20 kWh × 1300 = **$26,000**.
+- **The kWh is the nameplate capacity,** from the spec sheet or PVsyst. Two 10 kWh batteries are 20 kWh × 1300, not 2 × 1300.
+- **`review_by` is required on every card.** The default card's is 90 days after it starts.
+- The warning reads "Flat lines are set — confirm per_w_cad excludes inverter / labour / permits". It shows on the review screen and doesn't block. The BOM comparison is the second net.
 - A default card can't price a real quote until the installer confirms it.
 
 ### 7.3 Worked examples
@@ -352,9 +356,9 @@ Provincial tax rates come from the rate card. The default 12% for BC includes PS
 4. **Freeze.** The approved data, versions and snapshot hash are permanent. The web view and the PDF both come from it, and the PDF is made on demand, not stored.
 5. **Send.** Refused unless approved.
 
-**Three things to settle**
+**Known limits**
 
-- **Margin:** the contract returns cost basis and margin, but the rate card holds only selling prices. Without a cost figure there is nothing to calculate, so both return empty rather than a guess.
+- **Margin:** `cost_basis_cad` and `margin_cad` are `null` at launch, because the rate card holds only selling prices.
 - **Sending:** there is no email provider, and adding one costs money. Until Kurian approves one, `/send` answers that sending isn't set up, and the installer downloads the approved PDF.
 - **Who approved:** each installer has one shared key, so the name is typed, not proven. Individual sign-ins should come before the first paying customer.
 
@@ -364,19 +368,20 @@ Provincial tax rates come from the rate card. The default 12% for BC includes PS
 can't price a commercial job. **Commercial pricing follows contract section 5.** The widget engine on `main` also differs from it, mainly in package name, rules file, unknown cities and withheld savings. Chip decides
 which side changes.
 
-[Contract v2.0.1](upload-to-quote-api.md) is the only definition, and it isn't repeated here. Points for Chip, none of which change my plan to build it as written:
+[Contract v2.0.2](upload-to-quote-api.md) is the only definition, and it isn't repeated here. My nine points were answered in [chip-section9-answers.md](chip-section9-answers.md). That file says it was written by
+Nova's subagent standing in for Chip.
 
-| # | Point | What I will do meanwhile |
+| # | Point | Outcome in v2.0.2 |
 | --- | --- | --- |
-| 1 | No route or field carries the PDF password | Can't build unlocking yet. See section 10.3 |
-| 2 | Section 2 says `/leads` and `/bookings` use the admin key. They use the public widget key | Use the admin key for uploads |
-| 3 | No cost or markup field for margin | Return cost basis and margin empty |
-| 4 | "Past its review date", but the card has no review date | Needs a field before the warning can work |
-| 5 | No error code for an infected file | Needs one. `unreadable` would mislead |
-| 6 | `client` is one text for name and address, but the table has two columns | Store it whole as the client name. Never split it by guessing |
-| 7 | Sections 1 and 2 stop polling at `ready`, `blocked` or `extraction_failed`; section 6 adds `needs_review` | Follow section 6 |
-| 8 | Bucket names include the uploaded file name, which often holds the client's name, while the addendum says no customer names | Use the file id and extension only, and keep the original name in the database |
-| 9 | The addendum mentions signed links for uploading, but the contract uploads through the API | Upload through the API only, so no file skips our checks |
+| 1 | Carrying the PDF password | `pdf_password` on the files route |
+| 2 | Which key uploads use | Admin key. A widget key is refused |
+| 3 | Margin | `null` at launch |
+| 4 | Stale rate card | `review_by`, required |
+| 5 | Infected file | New code `infected`, plus `wrong_password` |
+| 6 | Client name and address | Optional `site_address`. `client` is never split |
+| 7 | When polling stops | `ready`, `needs_review`, `blocked`, `extraction_failed` |
+| 8 | Names in the bucket | File id and extension only |
+| 9 | How files are uploaded | Through the API only. Signed links are for viewing clean files |
 
 ## 10. The four open questions
 
@@ -416,15 +421,15 @@ which side changes.
 
 ### 10.3 Password-protected PDFs
 
-1. The upload is recognized as locked and answers `locked` with `password_protected`. Nothing is stored.
-2. The file and its password are sent together in one request, once. The password is never in an address, a log, an error report, the queue or the database.
+1. The upload is recognized as locked and answers `locked` with `password_protected`. Its name, size and fingerprint are kept so the next upload is recognized. **Its contents are not.**
+2. The same file is uploaded again with `pdf_password`, once. This isn't refused as a duplicate. The password is never in an address, a log, an error report, the queue or the database.
 3. The API gives it to the limited reader through its input, never on the command line, where other programs could see it.
 4. The reader makes an unlocked copy, which is stored and then **virus-scanned like any other file.** A scanner can't see inside a locked one.
 5. The password is dropped. The history records that the file was unlocked, by which installer and when.
 
-- **Limits:** five wrong tries per file in 15 minutes.
+- **Limits:** five wrong tries in 15 minutes, then the file is `failed` with `wrong_password`. **Tries are counted by fingerprint,** so uploading the same file again doesn't reset the count before the 15 minutes are up.
 - **Trade-off to accept:** the password isn't kept, but an *unlocked copy* is, because the worker and the reviewer read it later. The upload screen should say so.
-- **Waiting on Chip:** the field name for the password.
+- **Field:** `pdf_password`, optional, on the files route.
 
 ### 10.4 OCR
 
@@ -457,9 +462,10 @@ Codes come from the contract, and each has a next step.
 | Situation | What happens |
 | --- | --- |
 | `empty_file`, `too_large`, `unsupported_type`, `duplicate`, `not_a_pdf`, `not_office_file`, `image_unreadable` | Refused at upload. Nothing is stored, and other files continue |
-| `password_protected` | File is `locked`. Nothing is stored until it is unlocked |
+| `password_protected` | File is `locked`. Its contents aren't stored until it is unlocked |
+| `wrong_password` | Counted. After five, the file is failed |
 | `unreadable` | Failed after the retries. The person types its values |
-| Infected file | Deleted and marked failed. Needs its own code |
+| `infected` | Deleted from the bucket, marked failed, never retried. The person re-uploads a clean copy |
 | Scanner down | Files wait in the queue. **Nothing is ever read unscanned** |
 | Bucket down | Uploads pause with a clear message. The worker retries |
 | Residential job | 422 |
@@ -506,11 +512,9 @@ The golden set must be rebuilt for commercial jobs first. The current one is res
 
 | # | What | Who |
 | --- | --- | --- |
-| 1 | Decisions on the six schema conflicts in section 5.3 | Chip |
+| 1 | Decisions on the seven schema conflicts in section 5.3 | Chip |
 | 2 | `tests/rules/reference_engine.py`, `rules/rules_v1.json`, the suite's `conftest.py`, and an oracle and golden set rebuilt for commercial in real PVsyst wording | Chip |
-| 3 | The nine points in section 9, the password field first | Chip |
-| 4 | OCR-only Tier 1 values: `low` instead of `medium`? | Chip |
-| 5 | US$5 per-job ceiling, and 2-year retention | Kurian, through Nova |
-| 6 | An email provider, or installers send the PDF themselves at launch | Kurian, through Nova |
-| 7 | 10 real PVsyst reports with the installers' own final prices | Linda |
-| 8 | Should the repo stay public? | Kurian, through Nova |
+| 3 | US$5 per-job ceiling, and 2-year retention | Kurian, through Nova |
+| 4 | An email provider, or installers send the PDF themselves at launch | Kurian, through Nova |
+| 5 | 10 real PVsyst reports with the installers' own final prices | Linda |
+| 6 | Should the repo stay public? | Kurian, through Nova |
