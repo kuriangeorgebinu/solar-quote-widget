@@ -5,6 +5,9 @@ the monthly cost through Nova. No payment method is added; his existing AWS acco
 
 ## Proposed size (awaiting approval)
 
+> **Update, 2026-12-30:** upload-to-quote adds a virus scanner that needs about 3 GB of memory by itself. The proposal is now the **4 GB instance at US$24 a month**
+> plus snapshots, before tax. The 2 GB figures below cover the widget backend alone. See [the design](../../docs/backend-design.md#14-deployment-impact).
+
 | Item | Size | US$ a month |
 | --- | --- | --- |
 | Lightsail Linux instance, public IPv4 | 2 GB RAM, 2 vCPU, 60 GB SSD, 3 TB transfer | 12.00 |

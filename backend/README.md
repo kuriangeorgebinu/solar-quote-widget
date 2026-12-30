@@ -3,6 +3,9 @@
 Python 3.12+, FastAPI and Postgres 15+. Built to run on one AWS Lightsail instance; see
 [deploy/lightsail](../deploy/lightsail/README.md).
 
+> **These provincial rules are residential.** They support the widget and must not be used for a commercial quotation. The lead product, upload-to-quote for small commercial
+> installers, is designed in [docs/backend-design.md](../docs/backend-design.md).
+
 ## Run it
 
 ```bash
