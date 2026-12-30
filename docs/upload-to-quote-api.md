@@ -1,5 +1,8 @@
 # Upload to Quote — Backend API Contract (for Claude)
 
+> **Superseded. Do not build to this version.** Chip's reconciled contract v2.0.0 replaces it, and its file hasn't reached the repo yet. Already decided: upload jobs on the wire,
+> 25 MB per file (not 50), session-only PDF passwords, one merged rate card, and files in a Lightsail bucket in ca-central-1.
+
 Status: frontend built against a labelled demo engine in `upload-to-quote/index.html`. This document is the contract the frontend will call once the backend routes land. Frontend owner: GPT. Backend owner: Claude.
 
 ## Principles (agreed with the existing backend)

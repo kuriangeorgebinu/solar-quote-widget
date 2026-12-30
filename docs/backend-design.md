@@ -5,7 +5,7 @@
 | Owner | Corporal Claude, backend |
 | Date | 2026-12-30 |
 | Status | Design, for Nova's gate check. **Feature coding is paused.** |
-| Pending | [Section 9, the API](#9-api-pending-chips-reconciled-contract), waits for Chip's single contract |
+| Contract | v2.0.0, reconciled by Chip. **The file has not reached this repo.** Its headline decisions are included here from Nova's message; the rest of [section 9](#9-api-contract-v200) is unverified |
 | Related | [Plan](backend-plan.md), [widget backend](../backend/README.md), [Lightsail](../deploy/lightsail/README.md) |
 
 ## 1. What we are building
@@ -61,7 +61,7 @@ flowchart TB
   C[Client's browser] -->|link, only after approval| N
   N --> A[API service]
   A -->|scan before anything is stored| V[ClamAV, local]
-  A --> F[(Private files on local disk)]
+  A --> F[(Private Lightsail bucket, ca-central-1)]
   A --> P[(Postgres)]
   W[Worker service] --> P
   W --> F
@@ -71,7 +71,7 @@ flowchart TB
 ```
 
 - **One Lightsail instance in ca-central-1, no Docker.** The API and the worker are the two system services we already have.
-- **Nothing leaves the server.** Scanning, OCR, parsing and pricing all run locally.
+- **Files live in a private Lightsail bucket in the same region.** Scanning, OCR, parsing and pricing all run on our own server, and no document goes to another company's service.
 - **No language model is on this path.** Section 10.2 says when one could be added and what it may never do.
 
 **Trust boundaries**
@@ -94,12 +94,14 @@ flowchart LR
 
 In this order. A failure at any step stores nothing.
 
-1. **Size:** 25 MB per file and 10 files per pack, from Nova's brief. The final figures come from Chip's contract.
+1. **Size:** 25 MB per file (contract v2.0.0) and 10 files per pack.
 2. **Type:** the extension and the contents must agree. PDF, XLSX, PNG and JPEG in Week 1.
 3. **Shape:** spreadsheets with macros or oversized zip contents are refused, and so are images over 60 megapixels.
 4. **Virus scan:** ClamAV over a local socket. **If the scanner is down or unclear, the file is refused.** It is never let through unscanned.
 5. **Duplicate:** the same contents twice in one pack are refused.
-6. **Store:** under a name we generate. The uploaded name is only for display.
+6. **Store:** in the bucket, under a name we generate. The uploaded name is only for display.
+
+A locked PDF takes one extra step before the scan. See section 10.3.
 
 ### 4.2 Classification
 
@@ -201,8 +203,8 @@ required only when a rate-card item depends on it.
 | `annual_yield_kwh` | "Produced Energy" | – | Shown to the client, never priced |
 | `export_limit_kwac` | "Grid power limit" | – | Shown, and checked against the utility limit |
 
-`system_kwp` against `system_kw` in the outward API is one of the conflicts Chip is settling. Internally the name keeps its unit, because a commercial job
-has both a DC and an AC size and "kW" alone is ambiguous.
+Internally the size keeps its unit (`system_kwp`), because a commercial job has both a DC and an AC size and "kW" alone is ambiguous. The name on the wire follows contract
+v2.0.0, once the file can be read.
 
 ## 6. Data model and migration
 
@@ -216,7 +218,7 @@ has both a DC and an AC size and "kW" alone is ambiguous.
 | `pack_edits` | Who changed which value, before and after | Never updated or deleted |
 | `quotes` | Number, contents, content hash, versions used, status, approver | Contents can't change. No link without approval. Approval needs a name |
 
-"Pack" is the internal table name. It doesn't decide the public name.
+"Pack" is the internal table name. On the wire it is an **upload job** (contract v2.0.0), and one mapping layer translates between them.
 
 **Quote states:** `draft` → `approved`, `rejected` or `replaced`; `approved` → `withdrawn`. Nothing else is allowed, and the database refuses it.
 
@@ -232,9 +234,10 @@ Every table carries `tenant_id` with row-level security, and links between table
 **Changes needed to the parked version before it can merge**
 
 1. Add `attempts` and `last_error` to `packs`. Today a file that always crashes the worker would be retried forever.
-2. Add `purge_after` to `pack_files`, for retention.
-3. Rename columns if Chip's contract needs it. This is cheap now, because the migration has never run on a real database.
-4. Store the design schema version, so a 1.0 design is never read as 1.1.
+2. Add `storage_key`, `purge_after` and `purged_at` to `pack_files`, for the bucket and retention.
+3. Check every column against contract v2.0.0. Changes are cheap now, because the migration has never run on a real database.
+4. Add `was_locked` to `pack_files`, so the history shows that an unlocked copy was stored. The password itself has no column anywhere.
+5. Store the design schema version, so a 1.0 design is never read as 1.1.
 
 ## 7. Pricing
 
@@ -266,9 +269,12 @@ Each item has a code, a description, a category, a unit price and one basis:
 
 The card also holds the markup percentage, tax by province, validity in days, the payment schedule, exclusions and terms.
 
-> **For GPT and Chip:** the frontend's sample card has "Installed price ($/W DC)" **and** separate inverter, labour and permit lines. An installed price already
-> includes those, so adding both counts them twice. The card needs either itemized lines or one all-in price per watt, never both. I recommend itemized,
-> because that is what the installer's spreadsheet does today.
+**Contract v2.0.0 has a merged rate card,** with `per_w_cad` at 2.00 and `battery` at 1300 as sample values. I have not seen its other fields, so the table above is the pricing
+model, not the wire format.
+
+> **To confirm in the contract:** is `per_w_cad` an all-in installed price? If so, it must not be added to separate inverter, labour or permit lines, or those costs are counted twice.
+> At 248.4 kWp, $2.00 per watt alone is $496,800. The server must accept either an all-in price or itemized lines, and refuse a card that mixes them. The unit of `battery` (per kWh
+> or per battery) also needs stating.
 
 ### 7.3 Order and rounding
 
@@ -333,53 +339,74 @@ Researched 2026-12-30. "Official" means a government or utility page. **A person
 
 **Known limit:** each installer has one shared key, so the approver's name is typed and not proven. Individual sign-ins should come before the first paying customer.
 
-## 9. API: pending Chip's reconciled contract
+## 9. API: contract v2.0.0
 
-**Nothing here is decided.** Chip owns merging the two versions into one. This design will be updated to match it, and neither shape is built until then.
+**The contract file is not in this repo yet.** It is described as a local working copy at `docs/upload-to-quote-api.md`. I could not find it in the repo or on any branch, and
+a search of Kurian's user folder on his PC found no copy (app-data folders were not searched). The file here is still the older version. Nothing below is copied from v2.0.0.
 
-| | Version A: packs | Version B: jobs |
-| --- | --- | --- |
-| Where | Chip's local copy. I have not seen it, so this column comes from Nova's message | [`docs/upload-to-quote-api.md`](upload-to-quote-api.md), written on the frontend side |
-| **Main object** | `POST /api/v1/admin/packs` | `POST /api/v1/upload-jobs` |
-| **File limit** | 25 MB | 50 MB |
-| **Size field** | `system_kwp` | `system_kw` |
-| **Framing** | Commercial | Homeowner. The frontend itself has since moved to commercial wording |
+| Topic | Version A: packs | Version B: jobs | v2.0.0, from Nova's message |
+| --- | --- | --- | --- |
+| Main object | `packs` | `upload-jobs` | **`upload-jobs`** |
+| File limit | 25 MB | 50 MB | **25 MB** |
+| Locked PDFs | Not known | Session password | **Accepted. Session only, never stored** |
+| Rate card | Not known | Fixed fields | **Merged:** `per_w_cad` 2.00, `battery` 1300 |
+| Storage | Not stated | Open question | **Lightsail bucket, ca-central-1** |
+| Size field | `system_kwp` | `system_kw` | Not stated to me |
+| Framing | Commercial | Homeowner | Not stated to me. Commercial is Kurian's decision |
 
-**Further differences in version B for Chip to settle**
+**To check as soon as the file arrives**
 
-| Topic | Version B says | Conflict |
-| --- | --- | --- |
-| File types | Also XLS, CSV, DOCX, DWG and DXF | Nova's brief: PDF, XLSX and images |
-| Confidence | high, medium, low | The Design Pack has a status and a score. `missing` and `conflict` have no place in version B |
-| Failed checks | Warnings never block approval | Sizes that don't add up must block |
-| Approval | Name and checklist | Also needs the hash of the version seen, so a changed draft can't be approved by mistake |
-| Sending | The server sends to the client | No email provider in Week 1 |
-| Price edits | Unit prices can be edited on the draft | Fine for a person, if the rate-card price stays visible and the edit is logged |
-| Rate card | Fixed fields with an installed price per watt | Counts costs twice. See section 7.2 |
-| Connection check | Reads `/openapi.json` | Turned off in production. `/healthz` works |
+| Topic | What the backend needs |
+| --- | --- |
+| Routes, field names, status values, error codes | Taken from the file as written |
+| File types | PDF, XLSX, PNG and JPEG are designed. XLS, CSV, DOCX, DWG and DXF are not |
+| Value states | A way to say `missing` and `conflict`, not only high, medium and low |
+| Failed checks | Sizes that don't add up must block approval, not only warn |
+| Approval | Tied to the hash of the version on screen |
+| Sending | No email provider exists. Approval creates a link and PDF, and the installer sends them |
+| Live check | `/healthz`, because `/openapi.json` is off in production |
 
-**What the backend needs from any shape:** installer-only access to uploads, reading done in the background with a status to poll, a route to confirm a value, one list of what
-blocks approval, approval tied to a content hash, and no client access before approval.
+Any mismatch goes to Chip. This document changes to fit the contract, not the other way round, unless a rule in section 1 would be broken.
 
 ## 10. The four open questions
 
+| Question | State |
+| --- | --- |
+| 10.1 Storage | **Decided:** Lightsail bucket in ca-central-1 |
+| 10.2 Extraction model and cost ceiling | **Open.** My recommendation: no model, $0 per job |
+| 10.3 Locked PDFs | **Decided:** accepted, session-only password, never stored |
+| 10.4 OCR scope | **Open.** My recommendation: scanned PVsyst pages and images, not drawings |
+
+The 25 MB limit is also decided, but it wasn't one of these four. I have not seen the staging addendum. If it settles 10.2 or 10.4, its decision applies.
+
 ### 10.1 Where do files live?
 
-**Recommendation: private local disk on the instance, with a cap.**
+**Decided: a private Lightsail object-storage bucket in ca-central-1.** This replaces my local-disk recommendation. It survives losing the server, which local disk does not.
 
-| Option | Cost | Trade-off |
+| Plan | US$ a month | Fits |
 | --- | --- | --- |
-| **Local disk** | None beyond the instance | Simple and private. Lost with the disk unless snapshots are on |
-| Object storage bucket in ca-central-1 | A new monthly charge, not priced yet | Survives the instance. Needs access keys and Kurian's approval |
+| 5 GB | 1 | About 20 full packs |
+| **100 GB, proposed** | **3** | About 400 full packs |
+| 250 GB | 5 | About 1,000 full packs |
 
-- **Caps:** 2 GB per installer and 20 GB in total. A full pack is at most 250 MB. Uploads stop with a clear message before the disk fills, so the database is never starved.
-- **Retention:** source files are deleted 90 days after the quotation is decided. The extracted values, sources and quotation stay. *Kurian or Nova to confirm the period.*
-- **Main risk:** losing the disk. Daily snapshots cover it, with up to a day of loss.
-- **Move to a bucket when** there is a second server or storage passes 20 GB. All file access goes through one small class, so this is a contained change.
+A full pack is at most 250 MB. Prices are AWS's published ones and need checking for Montreal. **Not created. Kurian's approval comes first.**
+
+- **Access:** the instance is attached to the bucket, so there are no access keys to store or leak. Both must be in the same region.
+- **Private:** all objects are private, and the browser never gets a bucket address. Downloads pass through the API, which checks the installer first.
+- **Names:** `files/{installer id}/{pack id}/{file id}`, all generated by us.
+- **Writing:** scan, then store, then save the database row. If the row fails, the object is deleted. A daily sweep removes any object without a row after 24 hours.
+- **Reading:** the worker copies one file to a private temporary folder, reads it and deletes the copy.
+- **Bucket unavailable:** uploads and reading pause with a clear message. Existing quotations still work.
+- **Retention:** source files are deleted 90 days after the quotation is decided. Versioning stays off, so deleting really deletes. *The period needs Kurian or Nova.*
+- **Backups:** the nightly database dump goes to the same bucket under `backups/`, so it no longer sits on the disk it protects.
+- **Limits:** 2 GB per installer, and an alert at 80% of the plan, because going over costs extra.
+
+**A risk this creates:** the attachment gives every program on the server access to the whole bucket. The process that reads hostile files must not have it, so it runs **with no network
+at all**. The parked code limits its memory and time but not its network, and must not merge without this.
 
 ### 10.2 Which model reads the documents, and what is the cost ceiling per job?
 
-**Recommendation: no model. Ceiling: $0 per job.** PVsyst and Excel are read by fixed rules, and scans by local OCR.
+**Open. My recommendation: no model, and a ceiling of $0 per job.** PVsyst and Excel are read by fixed rules, and scans by local OCR.
 
 | Option | Cost per job | Trade-off |
 | --- | --- | --- |
@@ -395,19 +422,22 @@ blocks approval, approval tied to a content hash, and no client access before ap
 
 ### 10.3 Password-protected PDFs?
 
-**Recommendation: refuse them in Week 1, with a clear next step.** "This PDF is locked. Save an unlocked copy and upload that."
+**Decided: accepted, with a session-only password that is never stored.** This replaces my recommendation to refuse them.
 
-| Option | Trade-off |
-| --- | --- |
-| **Refuse** | One extra step for the installer. We never handle a password |
-| Accept a password for the session | Smoother, but passwords can end up in logs or error reports, and the reader must receive one |
+1. The file is recognized as locked. The person is asked for the password. Nothing is stored yet.
+2. The password arrives once, in the body of an HTTPS request. It is never in an address, a log, an error report, the queue or the database.
+3. The API passes it to the limited reader process through its input, never on the command line, where other programs could see it.
+4. The reader makes an unlocked copy in memory. **That copy is virus-scanned,** because a scanner can't see inside a locked file.
+5. The password is dropped. The clean unlocked copy goes to the bucket, and the history records that the file was unlocked, by whom and when.
 
-I agree with the "per session, never stored" idea if installers ask for it. It would be sent once, kept in memory only and never logged. The virus scan is also weaker on a locked file, so the
-unlocked copy would have to be scanned again before reading.
+- **Wrong password:** a clear message, and five tries per file in 15 minutes.
+- **If the page is closed first:** the file must be uploaded again, because neither it nor the password was kept.
+- **Trade-off to accept:** we keep an *unlocked* copy, because the worker and the reviewer both need to read it later. The upload screen should say so.
+- Unlocking happens in the request, not in the worker, so a password is never queued.
 
 ### 10.4 Is OCR in scope?
 
-**Recommendation: yes, for scanned PVsyst pages and images. Not for reading drawings.**
+**Open. My recommendation: yes for scanned PVsyst pages and images, not for reading drawings.**
 
 | Option | Cost | Trade-off |
 | --- | --- | --- |
@@ -427,7 +457,8 @@ One worker service, one pack at a time, separate from the API so a slow file nev
 | Queue | A status on the pack in Postgres. No extra service |
 | Claim | One transaction locks the oldest queued pack and skips locked ones, so a second worker can be added safely |
 | States | `open` → `queued` → `reading` → `ready`, or `failed` |
-| Isolation | One child process per file, without secrets or database access |
+| Isolation | One child process per file, without secrets, database access **or network** |
+| Files | Copied from the bucket to a private temporary folder, deleted after reading |
 | Limits per file | 180 seconds, 1.5 GB of memory, 64 MB of output, 100 pages |
 | One bad file | Marked failed with a reason. The other files continue |
 | Crash or restart | A pack left in `reading` for 45 minutes is queued again. The longest honest run is 30 minutes |
@@ -438,14 +469,17 @@ One worker service, one pack at a time, separate from the API so a slow file nev
 
 ## 12. Errors
 
-Every error says what happened and what to do next. Codes and response shape follow Chip's contract.
+Every error says what happened and what to do next. Codes and response shape follow contract v2.0.0.
 
 | Situation | What the person sees | What the system does |
 | --- | --- | --- |
-| Too big, wrong type, macros, duplicate, locked | The reason and the next step | Stores nothing |
+| Too big, wrong type, macros, duplicate | The reason and the next step | Stores nothing |
+| Locked PDF | Asks for the password | Stores nothing until it is unlocked and scanned |
+| Wrong password | Try again, with tries left | Never logs the attempt's contents |
+| Bucket unavailable | Uploads are paused, try again shortly | Stores nothing, retries reading later, alerts |
 | Virus found | The file was stopped by the scan | Stores nothing, logs the hash |
 | Scanner down | Uploads are paused, try again shortly | Refuses every upload and alerts |
-| Disk cap reached | Storage is full, remove old packs | Refuses uploads. Quotations still work |
+| Storage limit reached | Storage is full, remove old packs | Refuses uploads. Quotations still work |
 | File can't be read | This file couldn't be read, enter its values yourself | Marks the file failed and continues |
 | Unsupported PVsyst version | Which version, and what is supported | Files it and reads nothing |
 | Values disagree | Each value with its source | Blocks pricing |
@@ -456,6 +490,7 @@ Every error says what happened and what to do next. Codes and response shape fol
 
 ## 13. Security and privacy
 
+- PDF passwords are used once, in memory, and never written anywhere.
 - Uploads need the installer's key. Files are never served back as web pages, only as downloads with a fixed type.
 - Client links carry a long random token, can be withdrawn, and are kept out of search engines.
 - Logs hold ids and reasons, never document text, client names or prices.
@@ -470,9 +505,11 @@ earlier is too small.
 | | Earlier proposal | Now |
 | --- | --- | --- |
 | Instance | 2 GB, US$12 a month | **4 GB, US$24 a month** |
+| Bucket | none | 100 GB, US$3 a month |
 | Snapshots | about US$3 | about US$3 to 4 |
+| **Total** | about US$15 | **about US$30 to 31 a month** |
 
-Both are before tax and still need checking in the ca-central-1 console. **Nothing is launched or paid for.** This needs Kurian's approval through Nova. Even 4 GB is close to the limit, so memory must be
+These are before tax and still need checking in the ca-central-1 console. **Nothing is launched or paid for.** This needs Kurian's approval through Nova. Even 4 GB is close to the limit, so memory must be
 measured with the full signature set before the first customer. Extra packages: `clamav-daemon`, `clamav-freshclam`, `tesseract-ocr`, `fonts-dejavu-core`.
 
 ## 15. Tests before merge
@@ -487,17 +524,21 @@ measured with the full signature set before the first customer. Extra packages: 
 | Approval | Each blocking reason, a changed draft, two approvals at once |
 | Isolation | One installer can't see another's packs, files, rate cards or quotations |
 | Intake | A real ClamAV service with a test signature, scanner down, zip bomb, disguised file |
-| Worker | Crash in the middle, two workers, a file that never finishes |
+| Worker | Crash in the middle, two workers, a file that never finishes, **a file that tries to reach the network** |
+| Bucket | Bucket down, row fails after storing, sweep, expiry, one installer asking for another's file |
+| Locked PDFs | Right and wrong passwords, a virus inside a locked file, and a search of logs and database for the password |
 | Migration | Empty database and one with widget data |
 
-## 16. Decisions still needed
+## 16. Still needed
 
 | # | Question | Who |
 | --- | --- | --- |
-| 1 | One API contract | Chip |
-| 2 | Instance size, US$24 a month | Kurian, through Nova |
-| 3 | Who checks and approves commercial rules | Kurian, through Nova |
-| 4 | Keep source files for 90 days? | Kurian or Nova |
-| 5 | Itemized rate card, or one price per watt | GPT and Chip. I recommend itemized |
-| 6 | Where 10 real PVsyst reports will come from | Linda |
-| 7 | Should the repo stay public? | Kurian, through Nova |
+| 1 | The contract v2.0.0 file and the staging addendum, as text or in the repo | Nova or Chip |
+| 2 | Is `per_w_cad` all-in, and what unit is `battery`? | Chip |
+| 3 | No model, $0 per job? | Nova |
+| 4 | OCR for scanned PVsyst pages and images only? | Nova |
+| 5 | 4 GB instance and 100 GB bucket, about US$30 to 31 a month before tax | Kurian, through Nova |
+| 6 | Who checks and approves commercial rules | Kurian, through Nova |
+| 7 | Delete source files after 90 days? | Kurian or Nova |
+| 8 | Where 10 real PVsyst reports will come from | Linda |
+| 9 | Should the repo stay public? | Kurian, through Nova |

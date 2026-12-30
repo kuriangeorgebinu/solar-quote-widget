@@ -6,7 +6,7 @@ the monthly cost through Nova. No payment method is added; his existing AWS acco
 ## Proposed size (awaiting approval)
 
 > **Update, 2026-12-30:** upload-to-quote adds a virus scanner that needs about 3 GB of memory by itself. The proposal is now the **4 GB instance at US$24 a month**
-> plus snapshots, before tax. The 2 GB figures below cover the widget backend alone. See [the design](../../docs/backend-design.md#14-deployment-impact).
+> and a 100 GB bucket at US$3, plus snapshots: about US$30 to 31, before tax. The 2 GB figures below cover the widget backend alone. See [the design](../../docs/backend-design.md#14-deployment-impact).
 
 | Item | Size | US$ a month |
 | --- | --- | --- |
