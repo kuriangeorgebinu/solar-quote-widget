@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en-CA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Solar Quote Widget — Clickable Prototype</title>
+<style>
+:root{--green:#0b3d2e;--green2:#146b4d;--gold:#e8b33c;--ink:#14201a;--muted:#4c5a52;--line:#d8e0d9;--bg:#f4f7f4;--card:#fff;--focus:#005fcc}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg);line-height:1.5}
+header{background:var(--green);color:#fff;padding:14px 16px}header h1{font-size:1.15rem;margin:0}header p{margin:2px 0 0;font-size:.85rem;opacity:.9}
+nav{display:flex;gap:8px;padding:12px 16px;flex-wrap:wrap}nav button{padding:10px 14px;border:2px solid var(--green);border-radius:8px;background:#fff;color:var(--green);font-weight:700;cursor:pointer}nav button[aria-pressed="true"]{background:var(--green);color:#fff}
+main{padding:0 16px 48px;max-width:1060px;margin:0 auto}
+.sqw{max-width:520px;margin:0 auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;box-shadow:0 2px 10px rgba(0,0,0,.06)}
+.sqw h2{font-size:1.25rem;margin:0 0 4px}.sqw .sub{color:var(--muted);font-size:.92rem;margin:0 0 16px}
+.sqw label{display:block;font-weight:700;margin:14px 0 6px}.sqw input[type=text],.sqw input[type=email],.sqw input[type=tel],.sqw select{width:100%;padding:12px;border:2px solid #6b7a71;border-radius:8px;font-size:1rem}
+.sqw input:focus,.sqw select:focus,.sqw button:focus,nav button:focus{outline:3px solid var(--focus);outline-offset:2px}
+.sqw .btn{display:block;width:100%;margin-top:18px;padding:14px;border:0;border-radius:8px;background:var(--green2);color:#fff;font-size:1.05rem;font-weight:700;cursor:pointer}.sqw .btn[disabled]{background:#8a9a90;cursor:not-allowed}
+.sqw .ghost{background:#fff;color:var(--green);border:2px solid var(--green)}
+.sqw .step{display:none}.sqw .step.on{display:block}
+.sqw .progress{font-size:.85rem;color:var(--muted);margin:0 0 8px}
+.sqw .bill-out{font-size:1.6rem;font-weight:800;color:var(--green)}
+.sqw input[type=range]{width:100%;accent-color:var(--green2);min-height:44px}
+.sqw .rule{border-left:5px solid var(--gold);background:#fdf6e0;padding:12px;border-radius:6px;margin-top:14px;font-size:.95rem}
+.sqw .rule b{display:block;margin-bottom:2px}
+.sqw .assume{font-size:.85rem;color:var(--muted);margin-top:12px}
+.sqw .fine{font-size:.82rem;color:var(--muted)}
+.sqw fieldset{border:1px solid var(--line);border-radius:8px;margin-top:12px}.sqw legend{font-weight:700}.sqw fieldset label{font-weight:400;margin:8px 0}
+.sqw .slots{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.sqw .slots button,.sqw .days button{padding:12px;border:2px solid var(--green);border-radius:8px;background:#fff;font-weight:700;cursor:pointer}.sqw .slots button[aria-pressed="true"],.sqw .days button[aria-pressed="true"]{background:var(--green);color:#fff}
+.sqw .days{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px}
+.sqw .ok{background:#e6f4ec;border:1px solid #9ecfae;border-radius:8px;padding:14px;margin-top:14px}
+.dash{background:#fff;border:1px solid var(--line);border-radius:14px;padding:20px;overflow-x:auto}
+.dash h2{margin-top:0}.dash table{border-collapse:collapse;width:100%;min-width:640px}.dash th,.dash td{border-bottom:1px solid var(--line);text-align:left;padding:10px 8px;font-size:.92rem}.dash th{background:#eef3ee}
+.switch{display:flex;gap:10px;align-items:center;font-weight:700;margin:12px 0}.switch input{width:24px;height:24px;accent-color:var(--green2)}
+.paused{background:#fdecea;border:1px solid #d98a7e;color:#7a1f14;border-radius:8px;padding:12px;margin-bottom:14px;font-weight:700}
+.fab{position:fixed;right:16px;bottom:16px;background:var(--green);color:#fff;border:0;border-radius:999px;padding:16px 20px;font-size:1rem;font-weight:700;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.3);z-index:20}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;z-index:30}.modal.open{display:block}.modal .box{background:#fff;max-width:560px;height:92vh;margin:4vh auto;border-radius:14px;overflow:hidden}.modal iframe{width:100%;height:100%;border:0}.modal .close{display:block;margin:8px auto;padding:10px 16px}
+footer{padding:20px 16px;color:var(--muted);font-size:.85rem;max-width:1060px;margin:0 auto}
+@media (max-width:560px){.sqw{padding:16px}.sqw .slots{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<header><h1>Solar Quote Widget — Clickable Prototype</h1><p>Week 1 prototype for installer review &middot; Homeowner flow + installer dashboard &middot; Rules version 2026-12-30 (EN-CA)</p></header>
+<nav aria-label="Prototype views">
+<button id="navHome" aria-pressed="true" type="button">Homeowner widget</button>
+<button id="navDash" aria-pressed="false" type="button">Installer dashboard</button>
+</nav>
+<main>
+<section id="homeView" aria-label="Homeowner widget">
+<div class="sqw" id="widget">
+<p class="progress" id="progress">Step 1 of 5 — your address</p>
+<div class="step on" data-step="1">
+<h2>How much could solar save you?</h2>
+<p class="sub">A ballpark in under a minute. No contact details needed to see it.</p>
+<label for="addr">Home address</label>
+<input type="text" id="addr" list="places" autocomplete="street-address" placeholder="e.g. 123 King St W, Toronto" value="123 King St W, Toronto, ON">
+<datalist id="places"><option value="123 King St W, Toronto, ON"></option><option value="88 Queen St, Ottawa, ON"></option><option value="45 17 Ave SW, Calgary, AB"></option><option value="101 Jasper Ave, Edmonton, AB"></option><option value="200 Granville St, Vancouver, BC"></option></datalist>
+<label for="prov">Province</label>
+<select id="prov"><option value="ON" selected>Ontario</option><option value="AB">Alberta</option><option value="BC">British Columbia</option></select>
+<p class="fine">Prototype autocomplete: pick a sample address above. Production uses a real address autocomplete service.</p>
+<button class="btn" type="button" id="toBill">Continue</button>
+</div>
+<div class="step" data-step="2">
+<h2>Your monthly electricity bill</h2>
+<p class="sub">Slide to your usual monthly bill. This sizes the ballpark system.</p>
+<label for="bill">Monthly bill</label>
+<div class="bill-out" aria-live="polite">$<span id="billVal">180</span> / month</div>
+<input type="range" id="bill" min="50" max="500" step="10" value="180" aria-describedby="billHelp">
+<p class="fine" id="billHelp">Range $50–$500. About <span id="kwh">1,660</span> kWh a year at the assumed blended rate.</p>
+<button class="btn" type="button" id="toBallpark">See my ballpark</button>
+<button class="btn ghost" type="button" data-back="1">Back</button>
+</div>
+<div class="step" data-step="3">
+<h2>Your ballpark estimate</h2>
+<p class="sub">A range, not a promise. Your installer confirms the real proposal after a site assessment.</p>
+<p><strong>System size:</strong> <span id="bpKw"></span><br><strong>Installed cost:</strong> <span id="bpCost"></span><br><strong>Estimated savings:</strong> <span id="bpSave"></span> / year</p>
+<div class="rule" id="ruleBox"></div>
+<p class="assume" id="assumeBox"></p>
+<button class="btn" type="button" id="toContact">Get my exact quote &amp; book a visit</button>
+<button class="btn ghost" type="button" data-back="2">Change my bill</button>
+</div>
+<div class="step" data-step="4">
+<h2>Where should we send your quote?</h2>
+<p class="sub">We ask for contact details only after you have seen the ballpark.</p>
+<label for="cname">Full name</label><input type="text" id="cname" autocomplete="name" placeholder="Alex Tremblay">
+<label for="cemail">Email</label><input type="email" id="cemail" autocomplete="email" placeholder="alex@example.ca">
+<label for="cphone">Phone (optional)</label><input type="tel" id="cphone" autocomplete="tel" placeholder="416-555-0100">
+<p class="fine"><input type="checkbox" id="consent" style="width:20px;height:20px"> <label for="consent" style="display:inline;font-weight:400">I agree to be contacted about this quote (CASL consent).</label></p>
+<button class="btn" type="button" id="toQualify">Continue</button>
+<button class="btn ghost" type="button" data-back="3">Back to ballpark</button>
+</div>
+<div class="step" data-step="5">
+<h2>A few quick checks</h2>
+<fieldset><legend>Do you own your home?</legend><label><input type="radio" name="own" value="Yes" checked> Yes</label><label><input type="radio" name="own" value="No"> No</label></fieldset>
+<fieldset><legend>Roof age</legend><label><input type="radio" name="roof" value="Under 10 years" checked> Under 10 years</label><label><input type="radio" name="roof" value="10–20 years"> 10–20 years</label><label><input type="radio" name="roof" value="Over 20 years"> Over 20 years</label></fieldset>
+<fieldset><legend>Is your roof mostly unshaded in the daytime?</legend><label><input type="radio" name="shade" value="Mostly sunny" checked> Mostly sunny</label><label><input type="radio" name="shade" value="Partly shaded"> Partly shaded</label><label><input type="radio" name="shade" value="Mostly shaded"> Mostly shaded</label></fieldset>
+<button class="btn" type="button" id="toBook">Continue to booking</button>
+<button class="btn ghost" type="button" data-back="4">Back</button>
+</div>
+<div class="step" data-step="6">
+<h2>Book your free site assessment</h2>
+<p class="sub">Real calendar slots from the installer (prototype: next 7 days).</p>
+<div class="days" id="days" role="group" aria-label="Choose a day"></div>
+<div class="slots" id="slots" role="group" aria-label="Choose a time"></div>
+<div class="ok" id="confirmBox" hidden><strong>Booked.</strong> <span id="confirmText"></span><br><span class="fine">A confirmation email and SMS are sent (prototype: no message is actually sent). The AI agent will call to confirm and answer questions — it never quotes a final price.</span></div>
+<button class="btn" type="button" id="bookBtn">Confirm booking</button>
+<button class="btn ghost" type="button" data-back="5">Back</button>
+</div>
+</div>
+<p class="fine" style="max-width:520px;margin:12px auto 0">Inline embed (above) and floating button (bottom right) are the two white-labelled placements. The production widget loads in an iframe from one snippet, so installer-site CSS cannot break it.</p>
+</section>
+<section id="dashView" class="dash" hidden aria-label="Installer dashboard">
+<h2>Installer dashboard — NorthStar Solar (demo)</h2>
+<div class="paused" id="pausedBanner" hidden>Widget paused — homeowners see “We are not taking new quotes right now.” New leads are off.</div>
+<label class="switch"><input type="checkbox" id="pauseSwitch"> Pause the widget</label>
+<h3>Leads</h3>
+<table><thead><tr><th>Name</th><th>Address</th><th>Bill</th><th>Ballpark</th><th>Status</th></tr></thead><tbody id="leadRows">
+<tr><td>Maya Chen</td><td>Toronto, ON</td><td>$210/mo</td><td>7.5 kW · $19,500–$24,400</td><td>Booked Jan 2</td></tr>
+<tr><td>Jordan Roy</td><td>Calgary, AB</td><td>$160/mo</td><td>6.0 kW · $15,600–$19,500</td><td>Agent following up</td></tr>
+<tr><td>Priya Nair</td><td>Ottawa, ON</td><td>$240/mo</td><td>8.5 kW · $22,100–$27,600</td><td>New</td></tr>
+</tbody></table>
+<h3>Quotes — exact assumptions shown</h3>
+<table><thead><tr><th>Lead</th><th>Assumptions (rules v2026-12-30)</th><th>Quote</th></tr></thead><tbody id="quoteRows">
+<tr><td>Maya Chen</td><td>ON · Toronto yield 1,163 kWh/kW · $0.13/kWh · $2.60–$3.25/W · HRS $1,000/kW to $5,000, no net metering if taken</td><td>$19,500–$24,400</td></tr>
+<tr><td>Jordan Roy</td><td>AB · Calgary yield 1,291 kWh/kW · $0.14/kWh · $2.60–$3.25/W · dollar-ledger settlement, Solar Club export, CEIP</td><td>$15,600–$19,500</td></tr>
+</tbody></table>
+<h3>Follow-ups</h3>
+<table><thead><tr><th>Lead</th><th>Next step</th><th>Due</th></tr></thead><tbody><tr><td>Jordan Roy</td><td>AI agent: confirm site-visit time by SMS</td><td>Today</td></tr><tr><td>Priya Nair</td><td>Installer: send exact proposal</td><td>Dec 31</td></tr></tbody></table>
+<h3>AI agent transcripts</h3>
+<p><button class="btn ghost" type="button" id="showTranscript" style="width:auto">Show transcript — Jordan Roy</button></p>
+<pre id="transcript" hidden style="white-space:pre-wrap;background:#f4f7f4;border:1px solid var(--line);border-radius:8px;padding:12px;font-size:.9rem">Agent: Hi Jordan, this is NorthStar Solar following up on your ballpark estimate of $15,600–$19,500 for a 6.0 kW system in Calgary.
+Jordan: Does that include the rebate?
+Agent: The ballpark already reflects Alberta rules in effect today. The exact price, savings and any credits depend on your roof and a site assessment — I can book that visit for you. Would Thursday at 11:00 a.m. work?
+Jordan: Yes, book it.
+Agent: Booked for Thursday at 11:00 a.m. You will get a confirmation by email and SMS. Thanks, Jordan.</pre>
+<p class="fine">Guardrail: the agent never quotes a final system price, savings, payback or tax credits. It books the consultation.</p>
+</section>
+</main>
+<button class="fab" type="button" id="fab">Get a solar quote</button>
+<div class="modal" id="modal" role="dialog" aria-modal="true" aria-label="Solar quote widget"><div class="box"><button class="close" type="button" id="closeModal">Close</button><iframe id="modalFrame" title="Solar quote widget" src=""></iframe></div></div>
+<footer>Prototype for validation: at least 3 of 10 small installers commit after reviewing it, and at least 5 homeowners complete the flow end to end. Deployment: AWS Lightsail, ca-central-1 (Montreal) — size and cost to be confirmed with Kurian before anything billable is launched. No payment method is added in this prototype.</footer>
+<script>
+var RULES={
+ ON:{label:"Ontario",yield:1163,rate:0.13,city:"Toronto",rule:"Ontario rule — Home Renovation Savings pays $1,000/kW up to $5,000. Taking it means the home CANNOT join net metering (load displacement only).",incPerKw:1000,incCap:5000},
+ AB:{label:"Alberta",yield:1291,rate:0.14,city:"Calgary",rule:"Alberta rule — monthly settlement on a dollar ledger: leftover credits are paid out yearly, they do not carry as kWh. Solar Club export rates apply; CEIP financing may be available.",incPerKw:0,incCap:0},
+ BC:{label:"British Columbia",yield:1100,rate:0.12,city:"Vancouver",rule:"BC rule — net metering closed to new customers July 1, 2026. New systems are on net billing.",incPerKw:0,incCap:0}};
+var state={prov:"ON",bill:180,kw:0,low:0,high:0,day:null,slot:null,paused:false};
+var $=function(id){return document.getElementById(id)};
+function money(n){return "$"+Math.round(n).toLocaleString("en-CA")}
+function showStep(n){var steps=document.querySelectorAll(".sqw .step");for(var i=0;i<steps.length;i++){steps[i].classList.toggle("on",steps[i].getAttribute("data-step")==String(n))}$("progress").textContent="Step "+Math.min(n,5)+" of 5 — "+["","your address","your bill","your ballpark","contact details","qualification"][Math.min(n,5)];window.scrollTo(0,0)}
+function calc(){
+ var r=RULES[state.prov];var annual=state.bill*12/r.rate;var kw=Math.round(annual*0.85/r.yield*2)/2;if(kw<3)kw=3;
+ var grossLow=kw*1000*2.60,grossHigh=kw*1000*3.25;var inc=Math.min(r.incCap,kw*r.incPerKw);
+ state.kw=kw;state.low=grossLow-inc;state.high=grossHigh-inc;
+ $("bpKw").textContent=kw.toFixed(1)+" kW";
+ $("bpCost").textContent=money(state.low)+" – "+money(state.high)+(inc?" (after "+money(inc)+" incentive)":"");
+ $("bpSave").textContent=money(annual*0.85*r.rate*0.55)+" – "+money(annual*0.85*r.rate*0.75);
+ $("ruleBox").innerHTML="<b>"+r.label+" rule, shown beside your ballpark</b>"+r.rule;
+ $("assumeBox").textContent="Assumptions (rules v2026-12-30): "+r.city+" yield "+r.yield+" kWh/kW · blended rate $"+r.rate.toFixed(2)+"/kWh · 85% offset · $2.60–$3.25/W installed. Ballpark only — the installer confirms the real proposal.";
+ $("kwh").textContent=Math.round(annual).toLocaleString("en-CA");
+}
+$("bill").addEventListener("input",function(){state.bill=+this.value;$("billVal").textContent=state.bill;calc()});
+$("prov").addEventListener("change",function(){state.prov=this.value;calc()});
+$("addr").addEventListener("change",function(){var v=this.value;if(/Calgary|Edmonton/i.test(v))state.prov="AB";else if(/Vancouver|Victoria|Kelowna/i.test(v))state.prov="BC";else if(/Toronto|Ottawa|Hamilton|London/i.test(v))state.prov="ON";$("prov").value=state.prov;calc()});
+$("toBill").addEventListener("click",function(){if(state.paused){alert("This installer has paused new quotes.");return}if(!$("addr").value.trim()){alert("Please enter your address.");return}calc();showStep(2)});
+$("toBallpark").addEventListener("click",function(){calc();showStep(3)});
+$("toContact").addEventListener("click",function(){showStep(4)});
+$("toQualify").addEventListener("click",function(){if(!$("cname").value.trim()||!/.+@.+\..+/.test($("cemail").value)) {alert("Please add your name and a valid email.");return}if(!$("consent").checked){alert("Please tick the consent box so the installer can contact you.");return}showStep(5)});
+$("toBook").addEventListener("click",function(){buildDays();showStep(6)});
+var backs=document.querySelectorAll("[data-back]");for(var b=0;b<backs.length;b++){backs[b].addEventListener("click",function(){showStep(+this.getAttribute("data-back"))})}
+function buildDays(){var box=$("days");box.innerHTML="";var today=new Date();for(var d=1;d<=7;d++){var dt=new Date(today);dt.setDate(today.getDate()+d);var label=dt.toLocaleDateString("en-CA",{weekday:"short",month:"short",day:"numeric"});var btn=document.createElement("button");btn.type="button";btn.textContent=label;btn.setAttribute("aria-pressed","false");btn.addEventListener("click",function(){var bs=box.querySelectorAll("button");for(var i=0;i<bs.length;i++)bs[i].setAttribute("aria-pressed","false");this.setAttribute("aria-pressed","true");state.day=this.textContent;buildSlots()});box.appendChild(btn)}
+ var first=box.querySelector("button");if(first){first.setAttribute("aria-pressed","true");state.day=first.textContent;buildSlots()}}
+function buildSlots(){var box=$("slots");box.innerHTML="";["9:00 a.m.","11:00 a.m.","1:00 p.m.","3:00 p.m."].forEach(function(t){var btn=document.createElement("button");btn.type="button";btn.textContent=t;btn.setAttribute("aria-pressed","false");btn.addEventListener("click",function(){var bs=box.querySelectorAll("button");for(var i=0;i<bs.length;i++)bs[i].setAttribute("aria-pressed","false");this.setAttribute("aria-pressed","true");state.slot=t});box.appendChild(btn)})}
+$("bookBtn").addEventListener("click",function(){if(!state.day||!state.slot){alert("Please pick a day and a time.");return}
+ $("confirmText").textContent="Site assessment booked for "+state.day+" at "+state.slot+" for "+$("cname").value+". Ballpark: "+state.kw.toFixed(1)+" kW, "+money(state.low)+" – "+money(state.high)+".";
+ $("confirmBox").hidden=false;$("bookBtn").disabled=true;
+ var tr=document.createElement("tr");tr.innerHTML="<td></td><td></td><td></td><td></td><td></td>";tr.children[0].textContent=$("cname").value||"(no name)";tr.children[1].textContent=$("addr").value;tr.children[2].textContent="$"+state.bill+"/mo";tr.children[3].textContent=state.kw.toFixed(1)+" kW · "+money(state.low)+"–"+money(state.high);tr.children[4].textContent="Booked "+state.day;$("leadRows").appendChild(tr)});
+$("navHome").addEventListener("click",function(){$("homeView").hidden=false;$("dashView").hidden=true;this.setAttribute("aria-pressed","true");$("navDash").setAttribute("aria-pressed","false")});
+$("navDash").addEventListener("click",function(){$("homeView").hidden=true;$("dashView").hidden=false;this.setAttribute("aria-pressed","true");$("navHome").setAttribute("aria-pressed","false")});
+$("pauseSwitch").addEventListener("change",function(){state.paused=this.checked;$("pausedBanner").hidden=!this.checked;$("toBill").disabled=this.checked});
+$("showTranscript").addEventListener("click",function(){var t=$("transcript");t.hidden=!t.hidden;this.textContent=t.hidden?"Show transcript — Jordan Roy":"Hide transcript — Jordan Roy"});
+$("fab").addEventListener("click",function(){var f=$("modalFrame");if(!f.getAttribute("src")){f.setAttribute("src",location.pathname+"?embed=1")} $("modal").classList.add("open")});
+$("closeModal").addEventListener("click",function(){$("modal").classList.remove("open")});
+if(new URLSearchParams(location.search).get("embed")==="1"){document.querySelector("header").style.display="none";document.querySelector("nav").style.display="none";document.querySelector("footer").style.display="none";$("fab").style.display="none";document.querySelector("main").style.padding="12px"}
+calc();
+</script>
+</body>
+</html>
