@@ -12,7 +12,7 @@ Full design: [backend-design.md](backend-design.md). Contract: [upload-to-quote-
 - [x] One API contract in the repo, v2.0.3
 - [x] The nine points in design section 9 answered, and v2.0.2 approved by Nova
 - [x] Reference oracle 0.2.0 in the repo, pricing from contract section 5
-- [x] Golden set rebuilt: 11 commercial packs, 21 tests passing against the oracle
+- [x] Golden set rebuilt, with a two-column pack. The upload suite runs on GitHub: 40 pass, 1 expected failure
 - [ ] Open oracle findings in design section 5.4
 - [x] Backend design finalized against it
 - [x] Chip's Design Pack schema v1.1.1 in the repo
@@ -37,7 +37,7 @@ Parked code from `wip/upload-to-quote-backend` is reused only where it fits the 
 
 | Who | What |
 | --- | --- |
-| Chip | The open oracle findings (design 5.4), a two-column PVsyst pack, and a way to remove a line item |
+| Chip | The open oracle findings (design 5.4), and a way to remove a line item |
 | GPT | The changes in contract section 8, plus v2.0.2: `pdf_password` with a note that an unlocked copy is kept, two new error codes, `review_by` on rate cards, `site_address`, empty margin, and polling that stops at `needs_review` |
 | Linda | 10 real PVsyst reports with the installers' own final prices, client details removed |
 | Kurian, through Nova | Cost ceiling, retention, email provider, public or private repo |

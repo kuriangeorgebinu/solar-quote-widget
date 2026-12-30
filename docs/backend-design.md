@@ -255,10 +255,10 @@ I ran it unmodified on 18 made-up packs for a 150 kWp design. **None is a real P
 | 6 | A missing `inverter_count` isn't reported, though the schema makes it Tier 1 | `ready` |
 | 7 | The minus sign on azimuth is dropped, so east becomes west | -45 read as 45 |
 | 8 | A missing specific yield isn't worked out | Left empty |
-| 9 | `rule_version` says 2.0.2. The contract is 2.0.3 | – |
 
-**The golden set is rebuilt.** `python tests/upload/generate_golden.py` makes 11 commercial packs, and `pytest tests/upload/` passes 21 of 21 against the oracle. It is enough to check pricing, flags and approvals. **It doesn't
-show that a real report can be read:** every PVsyst file in it is one column in the oracle's own layout, so none of the findings above makes a test fail. It needs a two-column pack first, then real reports.
+**The golden set is rebuilt:** 11 commercial packs plus one two-column PVsyst pack, all made by `python tests/upload/generate_golden.py`. `pytest tests/upload/` gives 40 passed and 1 expected failure, and GitHub runs it on
+every change to the suite or the schema. The expected failure is finding 2: the oracle can't read the two-column pack. That test turns red once the oracle can, so its marker has to be removed then. **No pack is a real PVsyst
+report,** so passing still doesn't prove that real reports can be read.
 
 ## 6. Data model and migration
 
@@ -522,7 +522,7 @@ The golden set must be rebuilt for commercial jobs first. The current one is res
 
 | # | What | Who |
 | --- | --- | --- |
-| 1 | The open findings in section 5.4, and a two-column PVsyst pack in the golden set | Chip |
+| 1 | The open findings in section 5.4 | Chip |
 | 2 | How an installer removes a line item. `PATCH /items` only edits quantity and price | Chip |
 | 3 | US$5 per-job ceiling, and 2-year retention | Kurian, through Nova |
 | 4 | An email provider, or installers send the PDF themselves at launch | Kurian, through Nova |
