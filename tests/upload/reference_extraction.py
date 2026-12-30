@@ -50,7 +50,7 @@ import pdfplumber
 from openpyxl import load_workbook
 
 EXTRACTION_VERSION = "reference-0.2.0"
-CONTRACT_VERSION = "2.0.2"  # the API contract version that prices commercial packs
+CONTRACT_VERSION = "2.0.3"  # the API contract version that prices commercial packs
 AS_OF = "2026-12-30"  # the oracle's fixed "today", so the review_by check is deterministic
 
 # Default rate card: contract section 5. review_by is 90 days after effective_from.

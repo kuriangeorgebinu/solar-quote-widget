@@ -32,7 +32,7 @@ def test_end_to_end_pack_to_approved_quote(golden_packs):
     assert pack["status"] == "ready"
     assert draft is not None and draft["status"] == "draft"
     assert draft["label"].startswith("DRAFT")
-    assert draft["rule_version"] == "2.0.2"
+    assert draft["rule_version"] == "2.0.3"
     assert draft["extraction_version"]
     assert draft["rate_card_version"] == 1
     approval = approve(draft, pack, "A. Installer", _checklist())

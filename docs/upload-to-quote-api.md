@@ -17,7 +17,7 @@ contract you already built against. Nothing else is a contract.
 Buyer (Dec 30, 2026, Kurian): SMALL COMMERCIAL installer, 50–250 kWp, Alberta +
 Ontario first. The upload-to-quote agent is the lead product; the widget is the
 supporting residential front end. The canonical Design Pack schema is
-`upload/design_pack.schema.json` v1.1.0 (commercial). The reference implementation
+`upload/design_pack.schema.json` v1.1.1 (commercial). The reference implementation
 (test-only oracle) is `tests/upload/reference_extraction.py`; conformance tests
 re-run the same suite against Claude's production extractor when
 `SOLAR_EXTRACTION_IMPL=claude`.
@@ -114,7 +114,7 @@ under 2 s. Job states: `queued / running / done / failed` with the failure reaso
 
 ### Design Pack (canonical, server side)
 
-`upload/design_pack.schema.json` v1.1.0 (commercial). The `design_pack` object in the
+`upload/design_pack.schema.json` v1.1.1 (commercial). The `design_pack` object in the
 GET job response conforms to it verbatim: every value carries `source` (file, page,
 crop) and `confidence`; anything the extractor cannot find is in `missing`, never
 guessed. `job_type` is `"commercial"`.
