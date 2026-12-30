@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en-CA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Upload to Quote — Solar Quotation Agent (Frontend)</title>
+<style>
+:root{--green:#0b3d2e;--green2:#146b4d;--gold:#e8b33c;--ink:#14201a;--muted:#4c5a52;--line:#d8e0d9;--bg:#f4f7f4;--card:#fff;--focus:#005fcc;--red:#8a1f14;--amber:#7a5b00}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg);line-height:1.5}
+header{background:var(--green);color:#fff;padding:14px 16px}header h1{font-size:1.15rem;margin:0}header p{margin:2px 0 0;font-size:.85rem;opacity:.9}
+nav{display:flex;gap:8px;padding:12px 16px;flex-wrap:wrap}nav button{padding:10px 14px;border:2px solid var(--green);border-radius:8px;background:#fff;color:var(--green);font-weight:700;cursor:pointer}nav button[aria-pressed="true"]{background:var(--green);color:#fff}
+main{padding:0 16px 48px;max-width:1060px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;margin-bottom:16px}
+.card h2{margin:0 0 6px;font-size:1.2rem}.fine{font-size:.85rem;color:var(--muted)}
+label{display:block;font-weight:700;margin:12px 0 4px}input[type=text],input[type=number],input[type=date],select,textarea{width:100%;padding:10px;border:2px solid #6b7a71;border-radius:8px;font-size:1rem}input:focus,select:focus,textarea:focus,button:focus{outline:3px solid var(--focus);outline-offset:2px}
+.btn{display:inline-block;padding:12px 18px;border:0;border-radius:8px;background:var(--green2);color:#fff;font-size:1rem;font-weight:700;cursor:pointer;margin-top:12px}.btn[disabled]{background:#8a9a90;cursor:not-allowed}.ghost{background:#fff;color:var(--green);border:2px solid var(--green)}
+.drop{border:3px dashed var(--green2);border-radius:14px;padding:36px 16px;text-align:center;background:#eef6f0;cursor:pointer}.drop.over{background:#d9ecdf;border-color:var(--green)}
+.file{border:1px solid var(--line);border-radius:10px;padding:12px;margin-top:10px}.file .bar{height:10px;background:#e3e9e3;border-radius:5px;overflow:hidden;margin-top:8px}.file .bar i{display:block;height:100%;background:var(--green2)}
+.file .err{color:var(--red);font-weight:700}.file .next{font-size:.9rem}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.8rem;font-weight:700}.b-high{background:#e6f4ec;color:#14532d}.b-med{background:#fdf6e0;color:var(--amber)}.b-low{background:#fdecea;color:var(--red)}
+table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid var(--line);text-align:left;padding:8px 6px;font-size:.93rem;vertical-align:top}th{background:#eef3ee}td input{width:90px;padding:6px}
+.warn{background:#fdf6e0;border-left:5px solid var(--gold);padding:10px;border-radius:6px;margin-top:10px}
+.errbox{background:#fdecea;border-left:5px solid var(--red);padding:10px;border-radius:6px;margin-top:10px}
+.okbox{background:#e6f4ec;border:1px solid #9ecfae;border-radius:8px;padding:12px;margin-top:12px}
+.src{border:1px solid var(--line);border-radius:8px;padding:10px;background:#f8faf8;margin-top:10px;font-size:.92rem}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:640px){.grid{grid-template-columns:1fr}}
+.quote{border:2px solid var(--green);border-radius:14px;padding:24px;background:#fff}.quote h2{margin:0}.quote .brand{font-size:1.3rem;font-weight:800}
+.audit{font-size:.88rem;max-height:180px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:10px}
+.joblist button{display:block;width:100%;text-align:left;margin-top:6px;padding:10px;border:2px solid var(--line);border-radius:8px;background:#fff;cursor:pointer;font-weight:700}.joblist button[aria-pressed="true"]{border-color:var(--green);background:#eef6f0}
+@media print{body *{visibility:hidden}.quote,.quote *{visibility:visible}.quote{position:absolute;inset:0;border:0}}
+</style>
+</head>
+<body>
+<header><h1>Upload to Quote — Solar Quotation Agent</h1><p>Lead product frontend &middot; Upload &rarr; Review &amp; approve &rarr; Client quotation &middot; Nothing reaches a homeowner before sign-off</p></header>
+<nav aria-label="Sections">
+<button type="button" data-view="upload" aria-pressed="true">1. Upload</button>
+<button type="button" data-view="review" aria-pressed="false">2. Review &amp; approve</button>
+<button type="button" data-view="rates" aria-pressed="false">3. Rate card &amp; branding</button>
+<button type="button" data-view="client" aria-pressed="false">4. Client quotation</button>
+</nav>
+<main>
+<div class="card" id="apiCard">
+<label for="apiBase">Backend API base URL (Claude's FastAPI backend)</label>
+<div style="display:flex;gap:8px"><input type="text" id="apiBase" value="http://localhost:8000/api/v1"><button class="btn ghost" type="button" id="apiCheck" style="margin-top:0;white-space:nowrap">Check connection</button></div>
+<p class="fine" id="apiStatus">Demo mode — no backend connected. Extraction, totals and approval below run against a clearly labelled demo engine until Claude's upload routes land (see docs/upload-to-quote-api.md). In production, figures are never calculated in the browser: the server returns them and the screen shows them exactly as sent.</p>
+</div>
+<div class="card joblist" id="jobCard"><h2>Jobs</h2><p class="fine">A job survives a closed tab — job data is stored in this browser. Source files themselves are not stored in the browser: after a reload, re-upload a file to view the original again.</p><div id="jobList"></div><button class="btn ghost" type="button" id="newJob">+ New job</button></div>
+<section id="view-upload">
+<div class="card">
+<h2>Upload engineering documents</h2>
+<p class="fine">SLD, PVsyst report, spreadsheet, marketing or engineering PDF — any of them. The agent reads the files and drafts the quotation; you review and sign it off.</p>
+<label for="homeowner">Homeowner / job name</label>
+<input type="text" id="homeowner" placeholder="e.g. Tremblay — 123 King St W, Toronto">
+<label for="prov">Province</label>
+<select id="prov"><option value="ON">Ontario</option><option value="AB">Alberta</option><option value="BC">British Columbia</option></select>
+<div class="drop" id="drop" tabindex="0" role="button" aria-label="Drag and drop files here, or press Enter to browse">
+<strong>Drag and drop files here</strong><br><span class="fine">or</span><br><button class="btn" type="button" id="browseBtn">Browse files</button>
+<p class="fine">PDF, XLSX, XLS, CSV, DOCX, PNG, JPG &middot; 50 MB per file &middot; up to 10 files per job<br>DWG/DXF are accepted as a converted view only — the drawing is rendered, not natively read.</p>
+</div>
+<input type="file" id="fileInput" multiple accept=".pdf,.xlsx,.xls,.csv,.docx,.png,.jpg,.jpeg,.dwg,.dxf" hidden>
+<div id="fileList" aria-live="polite"></div>
+<button class="btn" type="button" id="extractBtn" disabled>Extract and draft quotation</button>
+<p class="fine" id="extractNote"></p>
+</div>
+</section>
+<section id="view-review" hidden>
+<div class="card">
+<h2>Quote review and approval</h2>
+<p class="fine" id="reviewIntro">No job selected yet. Upload files first.</p>
+<div id="fieldsBox"></div>
+<div id="srcPanel"></div>
+<h3>Draft worksheet — edit anything</h3>
+<table id="itemsTable"><thead><tr><th>Line item</th><th>Qty</th><th>Unit price</th><th>Amount</th><th>Confidence</th><th>Source</th></tr></thead><tbody></tbody></table>
+<div id="totalsBox"></div>
+<div id="warnBox"></div>
+<h3>Sign-off — nothing goes to the homeowner before this</h3>
+<label for="approver">Approver name</label><input type="text" id="approver" placeholder="e.g. Dana Whitfield, Owner">
+<p><label style="font-weight:400"><input type="checkbox" class="chk" style="width:20px;height:20px"> I checked the system size, equipment, prices and incentives against the source documents.</label></p>
+<p><label style="font-weight:400"><input type="checkbox" class="chk" style="width:20px;height:20px"> I checked the provincial rule and the tax treatment for this province.</label></p>
+<p><label style="font-weight:400"><input type="checkbox" class="chk" style="width:20px;height:20px"> I understand the client quotation is generated from this approved data only.</label></p>
+<button class="btn" type="button" id="approveBtn" disabled>Approve quotation</button>
+<button class="btn ghost" type="button" id="sendBtn" disabled>Send to homeowner</button>
+<div id="approveMsg"></div>
+<h3>Audit trail</h3><div class="audit" id="auditBox"><p class="fine">No events yet.</p></div>
+</div>
+</section>
+<section id="view-rates" hidden>
+<div class="card">
+<h2>Rate card and branding</h2>
+<p class="fine">Rate cards are versioned and dated. Changing a card never rewrites a quote already approved under the old one.</p>
+<div class="grid">
+<div><label for="rPerW">Installed price ($/W)</label><input type="number" id="rPerW" step="0.01" min="0"></div>
+<div><label for="rInv">Inverter (flat $)</label><input type="number" id="rInv" step="1" min="0"></div>
+<div><label for="rLab">Labour (flat $)</label><input type="number" id="rLab" step="1" min="0"></div>
+<div><label for="rPermit">Permits and engineering (flat $)</label><input type="number" id="rPermit" step="1" min="0"></div>
+<div><label for="rSteep">Steep-roof adder ($)</label><input type="number" id="rSteep" step="1" min="0"></div>
+<div><label for="rEff">Effective date</label><input type="date" id="rEff"></div>
+</div>
+<label>Tax by province</label>
+<div class="grid">
+<div><label for="tON">Ontario HST</label><input type="number" id="tON" step="0.01" min="0" max="1"></div>
+<div><label for="tAB">Alberta GST</label><input type="number" id="tAB" step="0.01" min="0" max="1"></div>
+<div><label for="tBC">BC (GST + PST)</label><input type="number" id="tBC" step="0.01" min="0" max="1"></div>
+</div>
+<p class="fine" id="rateVer"></p>
+<label for="bName">Company name</label><input type="text" id="bName">
+<label for="bColour">Brand colour</label><input type="text" id="bColour" placeholder="#0b3d2e">
+<label for="bLogo">Logo (PNG/JPG, stored in this browser for the demo)</label><input type="file" id="bLogo" accept=".png,.jpg,.jpeg">
+<label for="bValid">Quote validity (days)</label><input type="number" id="bValid" min="1" max="90">
+<label for="bTerms">Terms and conditions</label><textarea id="bTerms" rows="3"></textarea>
+<button class="btn" type="button" id="saveRates">Save rate card and branding</button>
+<div id="previewBox"></div>
+</div>
+</section>
+<section id="view-client" hidden>
+<div class="card">
+<h2>Client-facing quotation</h2>
+<div id="clientBox"></div>
+</div>
+</section>
+</main>
+<footer style="padding:20px 16px;color:var(--muted);font-size:.85rem;max-width:1060px;margin:0 auto">Upload to Quote — frontend build in progress. Widget prototype in prototype/ stays unchanged. Backend API contract: docs/upload-to-quote-api.md. Deployment: AWS Lightsail, ca-central-1 — size and cost to be confirmed with Kurian before anything billable is launched.</footer>
+<script>
+var $=function(id){return document.getElementById(id)};
+var ACCEPT={pdf:1,xlsx:1,xls:1,csv:1,docx:1,png:1,jpg:1,jpeg:1,dwg:1,dxf:1};
+var MAXB=50*1024*1024;
+var DEFAULT_RATE={perW:2.85,inverter:1800,labour:1200,permit:650,steep:400,taxON:0.13,taxAB:0.05,taxBC:0.12,version:1,effective:"2026-12-30"};
+var DEFAULT_BRAND={name:"NorthStar Solar",colour:"#0b3d2e",logo:"",validity:30,terms:"Price includes equipment, installation, permits and engineering. Incentives are estimates and depend on program eligibility at the time of application. This quotation is valid for the period shown above."};
+function load(k,d){try{var v=JSON.parse(localStorage.getItem(k));return v==null?d:v}catch(e){return d}}
+function save(k,v){localStorage.setItem(k,JSON.stringify(v))}
+var jobs=load("utq_jobs_v1",[]);var rate=load("utq_rate_v1",DEFAULT_RATE);var brand=load("utq_brand_v1",DEFAULT_BRAND);
+var apiBase=localStorage.getItem("utq_api")||"http://localhost:8000/api/v1";$("apiBase").value=apiBase;
+var currentJobId=jobs.length?jobs[0].id:null;var blobs={};var pendingFiles=[];
+function money(n){return "$"+Math.round(n).toLocaleString("en-CA")}
+function esc(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")}
+function nowT(){return new Date().toLocaleString("en-CA")}
+function audit(job,msg){job.audit.push({t:nowT(),msg:msg});saveJobs()}
+function saveJobs(){save("utq_jobs_v1",jobs)}
+function cur(){for(var i=0;i<jobs.length;i++)if(jobs[i].id===currentJobId)return jobs[i];return null}
+function hash(s){var h=0;for(var i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;return h}
+function renderAll(){renderJobs();renderFiles();renderReview();renderRates();renderClient()}
+function newJob(){var j={id:"job-"+Date.now(),created:nowT(),homeowner:"",province:"ON",files:[],fields:[],items:[],status:"draft",audit:[],warnings:[],approvedBy:"",sent:false};jobs.unshift(j);currentJobId=j.id;saveJobs();renderAll();audit(j,"Job created.")}
+function renderJobs(){var box=$("jobList");box.innerHTML="";if(!jobs.length){box.innerHTML="<p class='fine'>No jobs yet.</p>";return}
+jobs.forEach(function(j){var b=document.createElement("button");b.type="button";b.setAttribute("aria-pressed",String(j.id===currentJobId));b.textContent=(j.homeowner||"Untitled job")+" — "+j.status+(j.files.length?" — "+j.files.length+" file(s)":"");b.addEventListener("click",function(){currentJobId=j.id;renderJobs();renderAll()});box.appendChild(b)})}
+function switchView(v){document.querySelectorAll("nav button").forEach(function(b){b.setAttribute("aria-pressed",String(b.getAttribute("data-view")===v))});["upload","review","rates","client"].forEach(function(x){$("view-"+x).hidden=x!==v});if(v==="client")renderClient();if(v==="review")renderReview();if(v==="rates")renderRates()}
+document.querySelectorAll("nav button").forEach(function(b){b.addEventListener("click",function(){switchView(b.getAttribute("data-view"))})});
+function extOf(name){var p=name.split(".");return p.length>1?p[p.length-1].toLowerCase():""}
+function validateFile(f,existing){var e=extOf(f.name);
+if(f.size===0)return{ok:false,reason:"Empty file",next:"This file has no content. Export it again from the original program and re-upload it."};
+if(f.size>MAXB)return{ok:false,reason:"Too large — "+(f.size/1048576).toFixed(1)+" MB (limit 50 MB)",next:"Split the document or export it at a lower resolution, then upload the smaller file."};
+if(!ACCEPT[e])return{ok:false,reason:"Unsupported file type — ."+e,next:"Export the document as PDF, XLSX, CSV, DOCX or an image, then upload that version."};
+for(var i=0;i<existing.length;i++)if(existing[i].name===f.name&&existing[i].size===f.size)return{ok:false,reason:"Duplicate — you already added this file",next:"No action needed. If this is a newer version, remove the old file first and upload this one."};
+return{ok:true}}
+function addFiles(list){var job=cur();if(!job){newJob();job=cur()}
+job.homeowner=$("homeowner").value.trim();job.province=$("prov").value;saveJobs();renderJobs();
+Array.prototype.forEach.call(list,function(f){var v=validateFile(f,job.files.concat(pendingFiles.map(function(p){return p.rec})));
+var rec={name:f.name,size:f.size,type:extOf(f.name),status:"queued",progress:0,error:"",next:""};
+if(!v.ok){rec.status="error";rec.error=v.reason;rec.next=v.next;job.files.push(rec);audit(job,"Rejected file "+f.name+": "+v.reason);renderFiles();return}
+job.files.push(rec);pendingFiles.push({rec:rec,file:f});renderFiles()});
+if(pendingFiles.length)simulateUpload();renderFiles()}
+function simulateUpload(){var batch=pendingFiles.splice(0,pendingFiles.length);
+batch.forEach(function(p){var iv=setInterval(function(){p.rec.progress=Math.min(100,p.rec.progress+Math.round(Math.random()*18+6));p.rec.status=p.rec.progress>=100?"uploaded":"uploading";renderFiles();
+if(p.rec.progress>=100){clearInterval(iv);inspectFile(p)}},220)})}
+function inspectFile(p){var f=p.file;var job=cur();
+function done(ok,reason,next){if(!ok){p.rec.status="error";p.rec.error=reason;p.rec.next=next;audit(job,"Unreadable file "+f.name+": "+reason)}renderFiles();checkExtractReady()}
+if(p.rec.type==="pdf"){var r=new FileReader();r.onload=function(){var buf=new Uint8Array(r.result);var head="";for(var i=0;i<Math.min(8,buf.length);i++)head+=String.fromCharCode(buf[i]);
+if(head.indexOf("%PDF")!==0){done(false,"Not a real PDF","The file ends in .pdf but is not a PDF. Re-export it from the original program and try again.");return}
+var text="";var n=Math.min(65536,buf.length);for(var j=0;j<n;j++)text+=String.fromCharCode(buf[j]);
+if(text.indexOf("/Encrypt")!==-1){p.rec.status="locked";p.rec.error="Password-protected PDF";p.rec.next="Enter the document password to continue — it is used only for this session and is never stored.";audit(job,"Password-protected PDF: "+f.name);renderFiles();checkExtractReady();return}
+done(true)};r.onerror=function(){done(false,"Could not be read","The file may be corrupt. Re-export it and upload the new copy.")};r.readAsArrayBuffer(f.slice(0,65536));return}
+if(p.rec.type==="csv"){var cr=new FileReader();cr.onload=function(){p.rec.text=cr.result;done(true)};cr.readAsText(f);return}
+if(p.rec.type==="png"||p.rec.type==="jpg"||p.rec.type==="jpeg"){var img=new Image();img.onload=function(){done(true)};img.onerror=function(){done(false,"Image could not be opened","The image file may be corrupt. Save it again as PNG or JPG and re-upload it.")};img.src=URL.createObjectURL(f);blobs[f.name]=f;return}
+if(p.rec.type==="xlsx"||p.rec.type==="docx"||p.rec.type==="xls"){var xr=new FileReader();xr.onload=function(){var b=new Uint8Array(xr.result);if(b.length>1&&b[0]===0x50&&b[1]===0x4B){done(true)}else{done(false,"Not a readable Office file","Re-save the file in its own program (Excel or Word) and upload the new copy.")}};xr.readAsArrayBuffer(f.slice(0,4));return}
+if(p.rec.type==="dwg"||p.rec.type==="dxf"){p.rec.status="uploaded";p.rec.error="";p.rec.next="Converted view only — dimensions are read from the rendered drawing, not the CAD file.";renderFiles();checkExtractReady();return}
+done(true)}
+function renderFiles(){var job=cur();var box=$("fileList");if(!job){box.innerHTML="";return}box.innerHTML="";
+job.files.forEach(function(f,i){var d=document.createElement("div");d.className="file";
+var st=f.status==="error"?"<span class='err'>"+esc(f.error)+"</span><br><span class='next'>Next step: "+esc(f.next)+"</span>":f.status==="locked"?"<span class='err'>"+esc(f.error)+"</span><br><span class='next'>Next step: "+esc(f.next)+"</span><br><input type='text' placeholder='Document password (session only)' data-pw='"+i+"' style='margin-top:6px'> <button type='button' class='btn ghost' data-unlock='"+i+"' style='margin-top:6px'>Unlock and continue</button>":f.status;
+d.innerHTML="<strong>"+esc(f.name)+"</strong> <span class='fine'>"+(f.size/1024).toFixed(0)+" KB &middot; "+esc(f.type.toUpperCase())+"</span> — "+st+(f.next&&f.status==="uploaded"?"<br><span class='fine'>"+esc(f.next)+"</span>":"")+"<div class='bar'><i style='width:"+f.progress+"%'></i></div><div class='fine'>"+f.progress+"% "+(f.status==="uploaded"?"— ready":"")+"</div><button type='button' class='btn ghost' data-remove='"+i+"' style='margin-top:6px'>Remove</button>";
+box.appendChild(d)});
+box.querySelectorAll("[data-remove]").forEach(function(b){b.addEventListener("click",function(){var j=cur();j.files.splice(+b.getAttribute("data-remove"),1);saveJobs();renderFiles();checkExtractReady()})});
+box.querySelectorAll("[data-unlock]").forEach(function(b){b.addEventListener("click",function(){var j=cur();var idx=+b.getAttribute("data-unlock");var pw=box.querySelector("[data-pw='"+idx+"']").value;if(!pw){alert("Enter the document password, or remove the file.");return}j.files[idx].status="uploaded";j.files[idx].progress=100;j.files[idx].error="";j.files[idx].next="Unlocked for this session only.";audit(j,"Password-protected PDF unlocked for this session: "+j.files[idx].name);saveJobs();renderFiles();checkExtractReady()})});
+checkExtractReady()}
+function checkExtractReady(){var job=cur();var ok=job&&job.files.some(function(f){return f.status==="uploaded"});$("extractBtn").disabled=!ok;$("extractNote").textContent=ok?"Ready to extract.":"Add at least one readable file to continue."}
+function demoExtract(job){var seed=0;job.files.forEach(function(f){seed+=hash(f.name)});
+var kw=6+seed%7;var modules=Math.round(kw*1000/450);var prod=kw*(job.province==="AB"?1291:job.province==="BC"?1100:1163);
+var csvText="";job.files.forEach(function(f){if(f.text)csvText+=f.text});
+var m=csvText.match(/(\d+(?:\.\d+)?)\s*kW/i);if(m)kw=parseFloat(m[1]);
+var m2=csvText.match(/(\d[\d,]*)\s*kWh/i);if(m2)prod=parseInt(m2[1].replace(/,/g,""),10);
+var src=job.files[0]?job.files[0].name:"—";
+job.fields=[
+{key:"kw",label:"System size",value:kw.toFixed(1),unit:"kW",conf:"high",src:{file:src,ref:"PVsyst report, p. 2 — System size",snippet:"Nominal power "+kw.toFixed(1)+" kWp"},confirmed:true},
+{key:"modules",label:"Modules",value:String(modules),unit:"x 450 W",conf:"high",src:{file:src,ref:"SLD — module schedule",snippet:modules+" x 450 W modules"},confirmed:true},
+{key:"prod",label:"Estimated annual production",value:prod.toLocaleString("en-CA"),unit:"kWh/yr",conf:"med",src:{file:src,ref:"PVsyst report, p. 4 — Annual yield",snippet:"Annual production "+prod.toLocaleString("en-CA")+" kWh"},confirmed:false},
+{key:"inverter",label:"Inverter",value:"1 x 7.6 kW hybrid",unit:"",conf:"low",src:{file:src,ref:"SLD — inverter block (handwritten, hard to read)",snippet:"Inverter rating unclear — check the SLD"},confirmed:false}];
+var price=Math.round(kw*1000*rate.perW);
+job.items=[
+{label:"Solar modules ("+modules+" x 450 W)",qty:modules,unit:Math.round(rate.perW*450),cost:0,conf:"high",src:"SLD — module schedule"},
+{label:"Inverter — 7.6 kW hybrid",qty:1,unit:rate.inverter,cost:0,conf:"low",src:"SLD — inverter block"},
+{label:"Racking, wiring and balance of system",qty:1,unit:Math.round(price*0.12),cost:0,conf:"med",src:"Rate card v"+rate.version},
+{label:"Labour and installation",qty:1,unit:rate.labour,cost:0,conf:"high",src:"Rate card v"+rate.version},
+{label:"Permits and engineering",qty:1,unit:rate.permit,cost:0,conf:"high",src:"Rate card v"+rate.version}];
+job.items.forEach(function(it){it.cost=it.qty*it.unit});
+job.warnings=[];
+if(job.province==="ON")job.warnings.push("Ontario: Home Renovation Savings pays $1,000/kW up to $5,000 — and taking it means the home cannot join net metering. Confirm the homeowner's choice before sending.");
+if(job.province==="AB")job.warnings.push("Alberta: settlement is on a dollar ledger — leftover credits are paid out yearly, not carried as kWh. Solar Club export rates apply.");
+if(job.province==="BC")job.warnings.push("BC: net metering closed to new customers July 1, 2026 — new systems are on net billing.");
+job.warnings.push("Production figure is medium confidence — confirm it against the PVsyst report before approval.");
+job.status="ready";audit(job,"Extraction complete (demo engine). "+job.fields.length+" values extracted, "+job.fields.filter(function(f){return f.conf==="low"}).length+" low-confidence.");saveJobs()}
+$("extractBtn").addEventListener("click",function(){var job=cur();if(!job)return;job.status="extracting";$("extractNote").textContent="Reading documents… this usually takes under a minute.";renderFiles();
+setTimeout(function(){demoExtract(job);$("extractNote").textContent="Draft ready. Review it in step 2 — nothing has been sent to the homeowner.";renderJobs();renderReview();switchView("review")},1500)});
+function totals(){var job=cur();if(!job)return{sub:0,tax:0,total:0,margin:0};var sub=0;job.items.forEach(function(it){sub+=it.qty*it.unit});var taxRate=job.province==="ON"?rate.taxON:job.province==="AB"?rate.taxAB:rate.taxBC;var tax=sub*taxRate;var cost=sub*0.78;return{sub:sub,tax:tax,total:sub+tax,margin:sub+tax-cost,cost:cost}}
+function renderReview(){var job=cur();var box=$("fieldsBox");if(!job){$("reviewIntro").textContent="No job selected yet. Upload files first.";return}
+$("reviewIntro").textContent="Job: "+(job.homeowner||"Untitled job")+" — "+job.province+" — status: "+job.status;
+box.innerHTML="<h3>Extracted values — click a source to see where it came from</h3>";
+job.fields.forEach(function(f,i){var d=document.createElement("div");d.className="file";
+var badge=f.conf==="high"?"b-high":f.conf==="med"?"b-med":"b-low";
+var need=f.conf==="low"&&!f.confirmed;
+d.innerHTML="<strong>"+esc(f.label)+":</strong> "+esc(f.value)+" "+esc(f.unit)+" <span class='badge "+badge+"'>"+(f.conf==="high"?"High confidence":f.conf==="med"?"Medium confidence":"Low confidence — check me")+"</span> <button type='button' class='btn ghost' data-src='"+i+"'>Source</button>"+(need?" <label style='display:inline;font-weight:400'><input type='checkbox' data-confirm='"+i+"' style='width:20px;height:20px'> I checked this value</label>":"");
+box.appendChild(d)});
+box.querySelectorAll("[data-src]").forEach(function(b){b.addEventListener("click",function(){var f=job.fields[+b.getAttribute("data-src")];$("srcPanel").innerHTML="<div class='src'><strong>Source — "+esc(f.label)+"</strong><br>File: "+esc(f.src.file)+"<br>Location: "+esc(f.src.ref)+"<br>Quoted from the document: &quot;"+esc(f.src.snippet)+"&quot;<br><span class='fine'>The original file stays viewable beside the extracted data. Re-upload it after a reload to view it again.</span></div>"})});
+box.querySelectorAll("[data-confirm]").forEach(function(b){b.addEventListener("change",function(){job.fields[+b.getAttribute("data-confirm")].confirmed=b.checked;audit(job,"Confirmed low-confidence value: "+job.fields[+b.getAttribute("data-confirm")].label);saveJobs();updateApprove()})});
+var tb=document.querySelector("#itemsTable tbody");tb.innerHTML="";
+job.items.forEach(function(it,i){var tr=document.createElement("tr");
+var badge=it.conf==="high"?"b-high":it.conf==="med"?"b-med":"b-low";
+tr.innerHTML="<td>"+esc(it.label)+"</td><td><input type='number' min='0' step='1' value='"+it.qty+"' data-qty='"+i+"' aria-label='Quantity for "+esc(it.label)+"'></td><td><input type='number' min='0' step='1' value='"+it.unit+"' data-unit='"+i+"' aria-label='Unit price for "+esc(it.label)+"'></td><td class='amt'>"+money(it.qty*it.unit)+"</td><td><span class='badge "+badge+"'>"+it.conf+"</span></td><td>"+esc(it.src)+"</td>";
+tb.appendChild(tr)});
+tb.querySelectorAll("[data-qty]").forEach(function(inp){inp.addEventListener("change",function(){var it=job.items[+inp.getAttribute("data-qty")];it.qty=Math.max(0,+inp.value||0);audit(job,"Changed quantity: "+it.label+" → "+it.qty);saveJobs();renderReview()})});
+tb.querySelectorAll("[data-unit]").forEach(function(inp){inp.addEventListener("change",function(){var it=job.items[+inp.getAttribute("data-unit")];it.unit=Math.max(0,+inp.value||0);audit(job,"Changed unit price: "+it.label+" → "+money(it.unit));saveJobs();renderReview()})});
+var t=totals();
+$("totalsBox").innerHTML="<p><strong>Subtotal:</strong> "+money(t.sub)+" &nbsp; <strong>Tax:</strong> "+money(t.tax)+" &nbsp; <strong>Total:</strong> "+money(t.total)+"<br><span class='fine'>Estimated margin: "+money(t.margin)+" (cost basis "+money(t.cost)+"). Demo totals — in production the server returns the totals and this screen shows them exactly as sent.</span></p>";
+$("warnBox").innerHTML=job.warnings.map(function(w){return "<div class='warn'><strong>Check before approval:</strong> "+esc(w)+"</div>"}).join("");
+var ab=document.querySelector("#auditBox");ab.innerHTML=job.audit.length?job.audit.map(function(a){return "<div>"+esc(a.t)+" — "+esc(a.msg)+"</div>"}).join(""):"<p class='fine'>No events yet.</p>";
+$("approveBtn").disabled=job.status==="approved"||job.status==="sent";$("sendBtn").disabled=job.status!=="approved";
+$("approveMsg").innerHTML=job.status==="approved"?"<div class='okbox'>Approved by "+esc(job.approvedBy)+" — the client quotation is ready in step 4. Nothing has been sent yet.</div>":job.status==="sent"?"<div class='okbox'>Sent to the homeowner.</div>":"";
+updateApprove()}
+function updateApprove(){var job=cur();if(!job)return;var lowOpen=job.fields.some(function(f){return f.conf==="low"&&!f.confirmed});var checks=document.querySelectorAll(".chk");var allChecked=true;checks.forEach(function(c){if(!c.checked)allChecked=false});var nameOk=$("approver").value.trim().length>1;
+var btn=$("approveBtn");btn.disabled=lowOpen||!allChecked||!nameOk||job.status==="approved"||job.status==="sent";
+btn.title=lowOpen?"Resolve the low-confidence values first.":(!allChecked||!nameOk)?"Add the approver name and tick every checklist item.":""}
+$("approver").addEventListener("input",updateApprove);
+document.querySelectorAll(".chk").forEach(function(c){c.addEventListener("change",updateApprove)});
+$("approveBtn").addEventListener("click",function(){var job=cur();if(!job)return;job.status="approved";job.approvedBy=$("approver").value.trim();audit(job,"Approved by "+job.approvedBy+". Client quotation generated from approved data only.");saveJobs();renderJobs();renderReview();renderClient()});
+$("sendBtn").addEventListener("click",function(){var job=cur();if(!job)return;job.status="sent";job.sent=true;audit(job,"Sent to homeowner by "+job.approvedBy+".");saveJobs();renderJobs();renderReview();renderClient();alert("Quotation sent to the homeowner (demo — no message is actually sent).")});
+function renderRates(){$("rPerW").value=rate.perW;$("rInv").value=rate.inverter;$("rLab").value=rate.labour;$("rPermit").value=rate.permit;$("rSteep").value=rate.steep;$("rEff").value=rate.effective;$("tON").value=rate.taxON;$("tAB").value=rate.taxAB;$("tBC").value=rate.taxBC;
+$("rateVer").textContent="Current rate card: version "+rate.version+", effective "+rate.effective+".";
+$("bName").value=brand.name;$("bColour").value=brand.colour;$("bValid").value=brand.validity;$("bTerms").value=brand.terms;
+$("previewBox").innerHTML="<div class='src'><strong>Live preview</strong><br><span style='color:"+esc(brand.colour)+";font-weight:800;font-size:1.1rem'>"+esc(brand.name)+"</span> — quotation valid "+brand.validity+" days &middot; $"+rate.perW.toFixed(2)+"/W installed &middot; rate card v"+rate.version+"</div>"}
+$("saveRates").addEventListener("click",function(){rate={perW:+$("rPerW").value||0,inverter:+$("rInv").value||0,labour:+$("rLab").value||0,permit:+$("rPermit").value||0,steep:+$("rSteep").value||0,taxON:+$("tON").value||0,taxAB:+$("tAB").value||0,taxBC:+$("tBC").value||0,effective:$("rEff").value||rate.effective,version:rate.version+1};
+brand={name:$("bName").value.trim()||brand.name,colour:$("bColour").value.trim()||"#0b3d2e",logo:brand.logo,validity:+$("bValid").value||30,terms:$("bTerms").value};
+save("utq_rate_v1",rate);save("utq_brand_v1",brand);renderRates();alert("Saved as rate card v"+rate.version+", effective "+rate.effective+". Quotes already approved keep the old version.")});
+$("bLogo").addEventListener("change",function(){var f=this.files[0];if(!f)return;var r=new FileReader();r.onload=function(){brand.logo=r.result;save("utq_brand_v1",brand)};r.readAsDataURL(f)});
+function renderClient(){var job=cur();var box=$("clientBox");if(!job||(job.status!=="approved"&&job.status!=="sent")){box.innerHTML="<div class='warn'><strong>Not approved yet.</strong> The client quotation appears here only after the installer signs the draft off in step 2. Nothing has been sent to the homeowner.</div>";return}
+var t=totals();var kw=(job.fields.find(function(f){return f.key==="kw"})||{value:"—"}).value;var prod=(job.fields.find(function(f){return f.key==="prod"})||{value:"—"}).value;
+var valid=new Date();valid.setDate(valid.getDate()+brand.validity);
+box.innerHTML="<div class='quote' style='border-color:"+esc(brand.colour)+"'><p class='brand' style='color:"+esc(brand.colour)+"'>"+esc(brand.name)+"</p><h2>Solar quotation — "+esc(job.homeowner||"Homeowner")+"</h2><p class='fine'>Approved by "+esc(job.approvedBy)+" &middot; Valid until "+valid.toLocaleDateString("en-CA")+" &middot; Rules version 2026-12-30</p><p><strong>System:</strong> "+esc(kw)+" kW &middot; <strong>Estimated annual production:</strong> "+esc(prod)+" kWh/yr (estimate — the installer confirms the real proposal after a site assessment)</p><table><thead><tr><th>Item</th><th>Qty</th><th>Amount</th></tr></thead><tbody>"+job.items.map(function(it){return "<tr><td>"+esc(it.label)+"</td><td>"+it.qty+"</td><td>"+money(it.qty*it.unit)+"</td></tr>"}).join("")+"</tbody></table><p><strong>Subtotal:</strong> "+money(t.sub)+"<br><strong>Tax:</strong> "+money(t.tax)+"<br><strong>Total:</strong> "+money(t.total)+"</p><p class='fine'>"+esc(brand.terms)+"</p><p><strong>Acceptance:</strong> ___________________________ &nbsp; Date: ______________</p><p class='fine'>Status: "+(job.status==="sent"?"Sent to homeowner":"Approved — not yet sent")+"</p><button class='btn' type='button' onclick='window.print()'>Print / save as PDF</button></div>"}
+$("apiCheck").addEventListener("click",function(){var base=$("apiBase").value.trim();localStorage.setItem("utq_api",base);var c=new AbortController();setTimeout(function(){c.abort()},3000);
+fetch(base+"/openapi.json",{signal:c.signal}).then(function(r){if(r.ok){$("apiStatus").textContent="Connected to backend at "+base+". Upload routes are not live yet — see docs/upload-to-quote-api.md for the contract Claude is building to."}else{$("apiStatus").textContent="Backend answered but returned "+r.status+". Still in demo mode."}}).catch(function(){$("apiStatus").textContent="No backend at "+base+" — demo mode. Start Claude's backend (uv run uvicorn app.main:app) or keep building against the demo engine."})});
+var drop=$("drop");["dragover","dragenter"].forEach(function(ev){drop.addEventListener(ev,function(e){e.preventDefault();drop.classList.add("over")})});["dragleave","drop"].forEach(function(ev){drop.addEventListener(ev,function(e){e.preventDefault();drop.classList.remove("over")})});
+drop.addEventListener("drop",function(e){addFiles(e.dataTransfer.files)});
+drop.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){$("fileInput").click()}});
+drop.addEventListener("click",function(e){if(e.target.id!=="browseBtn")$("fileInput").click()});
+$("browseBtn").addEventListener("click",function(e){e.stopPropagation();$("fileInput").click()});
+$("fileInput").addEventListener("change",function(){addFiles(this.files);this.value=""});
+$("newJob").addEventListener("click",newJob);
+$("homeowner").addEventListener("change",function(){var j=cur();if(j){j.homeowner=this.value.trim();saveJobs();renderJobs()}});
+$("prov").addEventListener("change",function(){var j=cur();if(j){j.province=this.value;saveJobs()}});
+if(!jobs.length)newJob();else{var j=cur();if(j){$("homeowner").value=j.homeowner||"";$("prov").value=j.province||"ON"}}
+renderAll();
+</script>
+</body>
+</html>
