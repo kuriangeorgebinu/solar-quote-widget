@@ -202,4 +202,4 @@ def test_toronto_draft_is_cost_only(golden_packs):
     assert draft["subtotal_cad"] == pytest.approx(426000.00)
     assert draft["tax_cad"] == pytest.approx(55380.00)
     assert draft["total_cad"] == pytest.approx(481380.00)
-    assert draft["rule_version"] == "2.0.3"
+    assert draft["rule_version"] == "2.0.4"

@@ -112,7 +112,7 @@ def _pdf(path, lines, title):
     c.save()
 
 
-def _pvsyst_pdf(path, job, version):
+def _pvsyst_pdf(path, job, version, battery=None):
     # Real PVsyst printed labels, section-scoped exactly as the oracle reads
     # them (design section 5.2). "Pnom total" before the first section header.
     lines = [
@@ -136,7 +136,10 @@ def _pvsyst_pdf(path, job, version):
         f"Tilt {job['tilt_deg']} deg",
         f"Azimuth {job['azimuth_deg']} deg",
     ]
-    if "battery_kwh" in job:
+    # `battery` replaces the Battery block, for tests that need a different one.
+    if battery is not None:
+        lines += battery
+    elif "battery_kwh" in job:
         lines += [
             "Battery:",
             "Manufacturer Tesla",

@@ -23,6 +23,9 @@ Decisions applied here (docs/chip-schema-conflicts.md, Dec 30, 2026):
 - price_mismatch is a flag for review, never a block. Parts-list rows without
   a price are stored with nulls and flagged unpriced_line_item, never skipped
   silently. Approval uses the contract checklist array.
+- A battery whose nameplate capacity is unknown raises battery_capacity_missing
+  (docs/chip-followup-decisions.md section 4): the pack needs review, the draft
+  is priced without the battery, and approval is refused until it is resolved.
 - The pack carries job_type "commercial" and rule_version = the contract
   version that priced it.
 
@@ -50,7 +53,7 @@ import pdfplumber
 from openpyxl import load_workbook
 
 EXTRACTION_VERSION = "reference-0.2.0"
-CONTRACT_VERSION = "2.0.3"  # the API contract version that prices commercial packs
+CONTRACT_VERSION = "2.0.4"  # the API contract version that prices commercial packs
 AS_OF = "2026-12-30"  # the oracle's fixed "today", so the review_by check is deterministic
 
 # Default rate card: contract section 5. review_by is 90 days after effective_from.
@@ -64,6 +67,10 @@ DEFAULT_RATE_CARD = {
 # Contract approval checklist (array of strings, contract section 2).
 APPROVAL_CHECKLIST = ["checked_sources", "checked_province_and_tax",
                       "understands_approved_data_only"]
+
+BATTERY_CAPACITY_MISSING = (
+    "Battery present but nameplate capacity unknown — 'Stored energy' is usable energy, "
+    "not capacity. Enter the nameplate kWh from the spec sheet, or remove the battery.")
 
 # Document-derived Tier 1 fields. A missing one blocks the quote.
 # designer_name is Tier 2 (shown, never blocking) and specific_yield_kwh_per_kwp
@@ -184,9 +191,11 @@ def extract_pvsyst(path):
     report's real printed labels (design section 5.2). Manufacturer / Model /
     Unit Nom. Power appear in both the PV module and Inverter blocks, so those
     are read section-scoped. Battery is the block's nameplate capacity —
-    "Stored energy" (usable energy) is never read as battery_kwh."""
+    "Stored energy" (usable energy) is never read as battery_kwh.
+    Returns (fields, battery_seen): battery_seen is True when the Battery block
+    names a make or model, or gives a "Stored energy" figure."""
     name = Path(path).name
-    out = {}
+    out, battery_seen = {}, False
     with pdfplumber.open(str(path)) as pdf:
         for i, page in enumerate(pdf.pages, start=1):
             text = page.extract_text() or ""
@@ -259,6 +268,8 @@ def extract_pvsyst(path):
                 out["battery_make_model"] = _valued(
                     f"{maker.group(1).strip()} {model.group(1).strip()}",
                     _src(name, i, f"{maker.group(0)} / {model.group(0)}"), "high")
+            if maker or model or _first_line(r"Stored energy\s*:?\s*\d", battery):
+                battery_seen = True
             # Nameplate capacity only. "Stored energy" is usable energy and
             # must never be read as battery_kwh.
             m = _first_line(r"(?:Nominal capacity|Capacity)\s*:?\s*([\d,]+)\s*kWh", battery)
@@ -268,7 +279,7 @@ def extract_pvsyst(path):
             m = re.search(r"Project:\s*(.+)", text)
             if m:
                 out["site_address"] = _valued(m.group(1).strip(), _src(name, i, m.group(0)), "high")
-    return out
+    return out, battery_seen
 
 
 def extract_excel(path):
@@ -416,11 +427,36 @@ def _merge(fields, new, flags):
                           "fields": [key]})
 
 
+def _status(flags, missing):
+    """Pack status from its flags and missing fields. Only a missing REQUIRED
+    field blocks; an unknown battery capacity needs review instead."""
+    codes = {f["code"] for f in flags}
+    if codes & {"refused", "address_mismatch", "count_mismatch", "yield_mismatch"}:
+        return "blocked"
+    if any(f in REQUIRED_FIELDS for f in missing):
+        return "blocked"
+    if codes & {"unpriced_line_item", "battery_capacity_missing"}:
+        return "needs_review"
+    return "ready"
+
+
+def correct_field(pack, field, value):
+    """What PATCH /fields/{field} does to a pack: a person fills or corrects one
+    value, the flag that value resolves clears, and the status is worked out
+    again. Only the battery flag is recomputed here."""
+    pack["fields"][field] = _valued(value, _src("human correction", "-"), "high")
+    pack["missing"] = [f for f in pack["missing"] if f != field]
+    if field == "battery_kwh":
+        pack["flags"] = [f for f in pack["flags"] if f["code"] != "battery_capacity_missing"]
+    pack["status"] = _status(pack["flags"], pack["missing"])
+
+
 def extract_pack(pack_dir, job_address, tenant_id="00000000-0000-0000-0000-000000000000"):
     """Run the whole intake pipeline on one pack directory. Returns the
     canonical Design Pack dict (upload/design_pack.schema.json v1.1.1)."""
     pack_dir = Path(pack_dir)
     fields, line_items, flags = {}, [], []
+    battery_seen = False
     files = sorted(p for p in pack_dir.iterdir()
                    if p.is_file() and p.name != "ground_truth.json")
     for p in files:
@@ -432,7 +468,9 @@ def extract_pack(pack_dir, job_address, tenant_id="00000000-0000-0000-0000-00000
                           "fields": []})
             continue
         if kind == "pvsyst":
-            _merge(fields, extract_pvsyst(p), flags)
+            new, seen = extract_pvsyst(p)
+            _merge(fields, new, flags)
+            battery_seen = battery_seen or seen
         elif kind == "excel":
             new, items, unpriced = extract_excel(p)
             _merge(fields, new, flags)
@@ -485,15 +523,13 @@ def extract_pack(pack_dir, job_address, tenant_id="00000000-0000-0000-0000-00000
         fields["province"] = _valued(province, _src("upload form", "-"), "high")
         fields["city"] = _valued(city, _src("upload form", "-"), "high")
     missing = [f for f in REQUIRED_FIELDS if f not in fields]
-    codes = {f["code"] for f in flags}
-    if "refused" in codes or "address_mismatch" in codes:
-        status = "blocked"
-    elif missing or "count_mismatch" in codes or "yield_mismatch" in codes:
-        status = "blocked"
-    elif "unpriced_line_item" in codes:
-        status = "needs_review"
-    else:
-        status = "ready"
+    # A battery was seen but no document gives its nameplate kWh.
+    battery_seen = battery_seen or any(i["description"].startswith("Battery") for i in line_items)
+    if battery_seen and "battery_kwh" not in fields:
+        missing.append("battery_kwh")
+        flags.append({"code": "battery_capacity_missing",
+                      "message": BATTERY_CAPACITY_MISSING, "fields": ["battery_kwh"]})
+    status = _status(flags, missing)
     return {"pack_id": "00000000-0000-0000-0000-000000000000",
             "tenant_id": tenant_id, "extraction_version": EXTRACTION_VERSION,
             "rule_version": CONTRACT_VERSION, "job_type": "commercial",
@@ -566,13 +602,15 @@ def build_draft_quote(pack, rate_card=None):
 def approve(draft, pack, approver_name, checklist):
     """Named-approver sign-off, contract section 2. Fails while the pack is
     blocked, any Tier 1 field is missing, any low-confidence field is
-    unconfirmed, any line item is unpriced, the checklist is incomplete, or
+    unconfirmed, any line item is unpriced, the battery capacity is missing, the checklist is incomplete, or
     the approver name is missing. Nothing blocked can be approved; there is
     no override. checklist is the contract array of strings."""
     if draft is None:
         raise ApprovalBlocked("no draft quote exists for this pack")
     if pack["status"] == "blocked":
         raise ApprovalBlocked("pack is blocked — resolve the flags first")
+    if any(fl.get("code") == "battery_capacity_missing" for fl in pack.get("flags", [])):
+        raise ApprovalBlocked("battery capacity missing: enter nameplate kWh or remove the battery")
     if pack["missing"]:
         raise ApprovalBlocked(f"missing Tier 1 fields: {pack['missing']}")
     for field, val in pack["fields"].items():
