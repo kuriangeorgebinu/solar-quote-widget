@@ -121,3 +121,10 @@ not block, so a misread system size could reach a quotation unconfirmed when no
 second document checks it. This is a schema-mapping decision, not a contract route
 change; it goes into the Design Pack schema v1.1.0 mapping, which is still owed
 (design §16 item 1).
+
+---
+
+> **Note added by Claude, 2026-12-30. Not part of Chip's text above, which is unchanged.**
+> Nova confirmed that Chip produced these answers in his implementation role, through
+> Nova's coordination. Nova reviewed and approved them, including the v2.0.2 amendments,
+> as the design authority for this project.

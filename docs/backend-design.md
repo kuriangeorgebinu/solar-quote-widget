@@ -235,14 +235,25 @@ Checked by running the schema. **None of these is fixed here. They are Chip's to
 
 ### 5.4 The reference oracle
 
-[`tests/upload/reference_extraction.py`](../tests/upload/reference_extraction.py) is test-only and saved as delivered. **It can't run yet:** it imports `tests/rules/reference_engine.py` and reads `rules/rules_v1.json`, and
-neither is in the repo. Known to Chip: it doesn't emit `job_type`, and its golden set is residential.
+[`tests/upload/reference_extraction.py`](../tests/upload/reference_extraction.py) is test-only. It uses [`tests/rules/reference_engine.py`](../tests/rules/reference_engine.py) and [`rules/rules_v1.json`](../rules/rules_v1.json).
+All three are saved as delivered. **It now runs.** Known to Chip: it doesn't emit `job_type`, and its golden set is residential.
+
+I ran it unmodified on made-up documents for one 150 kWp design producing 187,200 kWh a year. Before tax, the contract's default price is $300,000.
+
+| Test | Result |
+| --- | --- |
+| Calgary, report only | $398,760.65, on a recalculated 145.0 kWp |
+| The same design in Toronto | $442,648.32, on a recalculated 161.0 kWp, marked provisional |
+| Calgary, with a $300,000 parts list | `price_mismatch`. Blocked, no draft |
+| Report using real PVsyst labels | All six required values missing. Blocked |
+| Parts list with other column headings | Stops with an error, so the whole job fails |
+| Every pack against the schema | Fails, only because `job_type` is missing |
 
 | # | Finding | Why it matters |
 | --- | --- | --- |
 | 1 | It looks for "System size (DC):", "Modules: 20 x …" and "Annual production:". Published PVsyst reports print "Pnom total", "Nb. of modules" and "Produced Energy" | Passing it wouldn't show that a real report can be read, and a reader built for real reports would fail it |
 | 2 | It works out the system size again from yearly production and prices that, at $2.75 per watt | The contract prices the designer's `system_kwp` at `per_w_cad` |
-| 3 | Its total has no tax, its battery rate is 900, and it returns the Ontario home rebate paths | The contract adds tax, uses 1300 and bans those paths |
+| 3 | Its total has no tax and its battery rate is 900. It would return the Ontario home rebate paths, but doesn't today because the only Ontario city, Toronto, is unverified | The contract adds tax, uses 1300 and bans those paths |
 | 4 | `price_mismatch` blocks the job | The contract flags it for review |
 | 5 | Its approval checklist is an object with other item names | The contract uses an array: `checked_sources`, `checked_province_and_tax`, `understands_approved_data_only` |
 | 6 | Parts-list rows with no price are skipped without a flag | A partial list looks complete |
@@ -368,8 +379,8 @@ Provincial tax rates come from the rate card. The default 12% for BC includes PS
 can't price a commercial job. **Commercial pricing follows contract section 5.** The widget engine on `main` also differs from it, mainly in package name, rules file, unknown cities and withheld savings. Chip decides
 which side changes.
 
-[Contract v2.0.2](upload-to-quote-api.md) is the only definition, and it isn't repeated here. My nine points were answered in [chip-section9-answers.md](chip-section9-answers.md). That file says it was written by
-Nova's subagent standing in for Chip.
+[Contract v2.0.2](upload-to-quote-api.md) is the only definition, and it isn't repeated here. My nine points were answered in [chip-section9-answers.md](chip-section9-answers.md). **Approved:** Nova, the design authority for this
+project, reviewed and approved the answers and the v2.0.2 amendments on 2026-12-30. They are Chip's work in his implementation role, coordinated by Nova.
 
 | # | Point | Outcome in v2.0.2 |
 | --- | --- | --- |
@@ -513,7 +524,7 @@ The golden set must be rebuilt for commercial jobs first. The current one is res
 | # | What | Who |
 | --- | --- | --- |
 | 1 | Decisions on the seven schema conflicts in section 5.3 | Chip |
-| 2 | `tests/rules/reference_engine.py`, `rules/rules_v1.json`, the suite's `conftest.py`, and an oracle and golden set rebuilt for commercial in real PVsyst wording | Chip |
+| 2 | The rest of the test suite, including `conftest.py`, and an oracle and golden set rebuilt for commercial in real PVsyst wording | Chip |
 | 3 | US$5 per-job ceiling, and 2-year retention | Kurian, through Nova |
 | 4 | An email provider, or installers send the PDF themselves at launch | Kurian, through Nova |
 | 5 | 10 real PVsyst reports with the installers' own final prices | Linda |
